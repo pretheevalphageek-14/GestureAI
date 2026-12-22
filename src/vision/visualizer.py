@@ -31,6 +31,7 @@ class HandVisualizer:
         fps: float,
         camera_status: str = "CONNECTED",
         gesture_output: Optional[StabilizedGestureOutput] = None,
+        os_status: Optional[str] = None,
     ) -> np.ndarray:
         """Draw hand skeletons, recognition labels, and HUD overlay onto a copy."""
         output = frame_bgr.copy()
@@ -40,7 +41,7 @@ class HandVisualizer:
             self._draw_hand_skeleton(output, hand, color)
             self._draw_hand_label(output, hand, color, gesture_output)
 
-        self._draw_hud(output, tracked_frame, fps, camera_status, gesture_output)
+        self._draw_hud(output, tracked_frame, fps, camera_status, gesture_output, os_status)
         return output
 
     def _color_for_hand(self, handedness: str) -> Tuple[int, int, int]:
@@ -139,10 +140,15 @@ class HandVisualizer:
         fps: float,
         camera_status: str,
         gesture_output: Optional[StabilizedGestureOutput] = None,
+        os_status: Optional[str] = None,
     ) -> None:
         height, width = canvas.shape[:2]
         overlay = canvas.copy()
-        bar_height = 68 if gesture_output is not None else 42
+        bar_height = 42
+        if gesture_output is not None:
+            bar_height += 26
+        if os_status is not None:
+            bar_height += 26
         cv2.rectangle(overlay, (0, 0), (width, bar_height), (20, 20, 20), -1)
         cv2.addWeighted(overlay, 0.65, canvas, 0.35, 0, canvas)
 
@@ -162,6 +168,7 @@ class HandVisualizer:
             cv2.LINE_AA,
         )
 
+        next_y = 54
         if gesture_output is not None:
             comb = gesture_output.combined_gesture
             total_f = gesture_output.raw.combined_finger_count
@@ -172,10 +179,33 @@ class HandVisualizer:
             cv2.putText(
                 canvas,
                 sub_text,
-                (12, 54),
+                (12, next_y),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.55,
                 (180, 235, 255),
+                1,
+                cv2.LINE_AA,
+            )
+            next_y += 26
+
+        if os_status is not None:
+            status_norm = os_status.lower()
+            if status_norm == "active":
+                os_text = "Gesture OS: ACTIVE  |  [O] Disable  |  [X] Emergency Stop"
+                os_color = (80, 230, 120)
+            elif status_norm == "emergency_stopped":
+                os_text = "Gesture OS: EMERGENCY STOP  |  Press [R] to Reset"
+                os_color = (80, 80, 255)
+            else:
+                os_text = f"Gesture OS: {os_status.upper()}  |  Press [O] to Enable  |  [X] E-Stop"
+                os_color = (0, 200, 255)
+            cv2.putText(
+                canvas,
+                os_text,
+                (12, next_y),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                os_color,
                 1,
                 cv2.LINE_AA,
             )

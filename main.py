@@ -13,7 +13,7 @@ from src.custom_gestures import (
     CustomGestureRecognizer,
     ModelRegistry,
 )
-from src.gesture_os import GestureOSEngine, OSExecutionState
+from src.gesture_os import GestureOSEngine, GestureOSError, OSExecutionState
 from src.recognition import PredictionSmoother, UnifiedGestureClassifier
 from src.tracking import LandmarkTracker
 from src.utils import FPSCounter
@@ -92,8 +92,9 @@ def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
                     frame,
                     tracked_frame,
                     fps=fps,
-                    camera_status=f"OS:{gesture_os.dispatcher.state.value.upper()}",
+                    camera_status="CONNECTED",
                     gesture_output=stabilized,
+                    os_status=gesture_os.dispatcher.state.value,
                 )
                 cv2.imshow(config.visualization.window_name, annotated)
 
@@ -104,10 +105,15 @@ def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
                 if key in (ord("o"), ord("O")):
                     if gesture_os.dispatcher.state == OSExecutionState.ACTIVE:
                         gesture_os.safety.master_disable()
-                    elif gesture_os.dispatcher.state == OSExecutionState.DISABLED:
-                        gesture_os.safety.master_enable()
+                    else:
+                        try:
+                            gesture_os.safety.master_enable()
+                        except GestureOSError as exc:
+                            logger.warning("Cannot enable Gesture OS: %s", exc)
                 elif key in (ord("x"), ord("X")):
                     gesture_os.safety.trigger_emergency_stop("Keyboard emergency stop")
+                elif key in (ord("r"), ord("R")):
+                    gesture_os.dispatcher.reset_emergency_stop()
 
     except CameraInitializationError as exc:
         logger.error("Camera initialization failed: %s", exc)
