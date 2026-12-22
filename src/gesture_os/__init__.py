@@ -1,0 +1,161 @@
+"""Phase 4 Gesture OS package."""
+
+from src.gesture_os.brightness_controller import (
+    BrightnessBackend,
+    BrightnessConfig,
+    BrightnessController,
+    NullBrightnessBackend,
+    WindowsBrightnessBackend,
+)
+from src.gesture_os.calibration import CalibrationManager, UserProfile
+from src.gesture_os.click_controller import (
+    ClickBackend,
+    ClickConfig,
+    ClickController,
+    NullClickBackend,
+    WindowsClickBackend,
+)
+from src.gesture_os.drag_controller import (
+    DragBackend,
+    DragConfig,
+    DragController,
+    DragState,
+    NullDragBackend,
+    WindowsDragBackend,
+)
+from src.gesture_os.media_controller import (
+    DEFAULT_MEDIA_GESTURES,
+    MediaBackend,
+    MediaController,
+    NullMediaBackend,
+    WindowsMediaBackend,
+)
+from src.gesture_os.os_core import (
+    GestureMapping,
+    GestureOSContext,
+    GestureOSDispatcher,
+    GestureOSError,
+    OSActionHandler,
+    OSActionRegistry,
+    OSActionResult,
+    OSExecutionState,
+)
+from src.gesture_os.os_engine import GestureOSEngine, GestureOSFrameReport
+from src.gesture_os.safety import (
+    PermissionTier,
+    SafetyConfig,
+    SafetyGuard,
+    SafetyViolationError,
+)
+from src.gesture_os.scroll_controller import (
+    NullScrollBackend,
+    ScrollBackend,
+    ScrollConfig,
+    ScrollController,
+    WindowsScrollBackend,
+)
+from src.gesture_os.two_hand_shortcuts import (
+    ShortcutConflictError,
+    TwoHandShortcut,
+    TwoHandShortcutManager,
+)
+from src.gesture_os.virtual_keyboard import (
+    DEFAULT_KEY_ROWS,
+    KeyboardBackend,
+    NullKeyboardBackend,
+    VirtualKeyboard,
+    VirtualKeyboardConfig,
+    WindowsKeyboardBackend,
+)
+from src.gesture_os.virtual_mouse import (
+    MouseBackend,
+    NullMouseBackend,
+    VirtualMouse,
+    VirtualMouseConfig,
+    WindowsMouseBackend,
+)
+from src.gesture_os.volume_controller import (
+    NullVolumeBackend,
+    VolumeBackend,
+    VolumeConfig,
+    VolumeController,
+    WindowsVolumeBackend,
+)
+from src.gesture_os.window_controller import (
+    AuthorizedAppEntry,
+    NullWindowBackend,
+    WindowBackend,
+    WindowController,
+    WindowSecurityError,
+    WindowsWindowBackend,
+)
+
+__all__ = [
+    "OSExecutionState",
+    "GestureOSError",
+    "GestureOSContext",
+    "OSActionResult",
+    "OSActionHandler",
+    "GestureMapping",
+    "OSActionRegistry",
+    "GestureOSDispatcher",
+    "MouseBackend",
+    "WindowsMouseBackend",
+    "NullMouseBackend",
+    "VirtualMouseConfig",
+    "VirtualMouse",
+    "ClickBackend",
+    "WindowsClickBackend",
+    "NullClickBackend",
+    "ClickConfig",
+    "ClickController",
+    "DragState",
+    "DragBackend",
+    "WindowsDragBackend",
+    "NullDragBackend",
+    "DragConfig",
+    "DragController",
+    "ScrollBackend",
+    "WindowsScrollBackend",
+    "NullScrollBackend",
+    "ScrollConfig",
+    "ScrollController",
+    "VolumeBackend",
+    "WindowsVolumeBackend",
+    "NullVolumeBackend",
+    "VolumeConfig",
+    "VolumeController",
+    "BrightnessBackend",
+    "WindowsBrightnessBackend",
+    "NullBrightnessBackend",
+    "BrightnessConfig",
+    "BrightnessController",
+    "DEFAULT_MEDIA_GESTURES",
+    "MediaBackend",
+    "WindowsMediaBackend",
+    "NullMediaBackend",
+    "MediaController",
+    "DEFAULT_KEY_ROWS",
+    "KeyboardBackend",
+    "WindowsKeyboardBackend",
+    "NullKeyboardBackend",
+    "VirtualKeyboardConfig",
+    "VirtualKeyboard",
+    "WindowSecurityError",
+    "AuthorizedAppEntry",
+    "WindowBackend",
+    "WindowsWindowBackend",
+    "NullWindowBackend",
+    "WindowController",
+    "ShortcutConflictError",
+    "TwoHandShortcut",
+    "TwoHandShortcutManager",
+    "UserProfile",
+    "CalibrationManager",
+    "PermissionTier",
+    "SafetyViolationError",
+    "SafetyConfig",
+    "SafetyGuard",
+    "GestureOSFrameReport",
+    "GestureOSEngine",
+]

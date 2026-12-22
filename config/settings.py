@@ -115,11 +115,22 @@ class StudioConfig:
 
 
 @dataclass(frozen=True)
+class GestureOSConfig:
+    """Configuration for Phase 4 Gesture OS Core dispatcher and safety."""
+
+    enabled_on_startup: bool = False
+    default_cooldown_sec: float = 0.25
+    default_debounce_sec: float = 0.05
+    default_min_confidence: float = 0.65
+    max_history: int = 100
+
+
+@dataclass(frozen=True)
 class AppConfig:
     """Top-level application metadata and runtime settings."""
 
     app_name: str = "GestureAI"
-    version: str = "0.3.0-phase3"
+    version: str = "0.4.0-phase4"
     log_level: str = "INFO"
     camera: CameraConfig = field(default_factory=CameraConfig)
     hand_detection: HandDetectionConfig = field(default_factory=HandDetectionConfig)
@@ -129,6 +140,7 @@ class AppConfig:
     dynamic_gesture: DynamicGestureConfig = field(default_factory=DynamicGestureConfig)
     smoothing: SmoothingConfig = field(default_factory=SmoothingConfig)
     studio: StudioConfig = field(default_factory=StudioConfig)
+    gesture_os: GestureOSConfig = field(default_factory=GestureOSConfig)
 
 
 DEFAULT_CONFIG = AppConfig()

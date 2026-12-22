@@ -1,4 +1,4 @@
-"""Entry point for the GestureAI Vision, Recognition, and Custom Studio Engine."""
+"""Entry point for GestureAI (Vision, Recognition, Custom Studio, and Gesture OS)."""
 
 import logging
 import sys
@@ -13,6 +13,7 @@ from src.custom_gestures import (
     CustomGestureRecognizer,
     ModelRegistry,
 )
+from src.gesture_os import GestureOSEngine, OSExecutionState
 from src.recognition import PredictionSmoother, UnifiedGestureClassifier
 from src.tracking import LandmarkTracker
 from src.utils import FPSCounter
@@ -28,7 +29,7 @@ def configure_logging(level: str = DEFAULT_CONFIG.log_level) -> None:
 
 
 def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
-    """Run the real-time dual-hand tracking, recognition, and custom action loop."""
+    """Run the real-time dual-hand tracking, recognition, and Gesture OS loop."""
     logger = logging.getLogger(config.app_name)
     logger.info("Starting %s (%s)...", config.app_name, config.version)
 
@@ -38,14 +39,21 @@ def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
     visualizer = HandVisualizer(config.visualization)
     fps_counter = FPSCounter()
 
-    # Phase 3: Load active custom models & action bindings (no-op if none configured)
+    # Phase 3: Custom Gesture Studio runtime
     registry = ModelRegistry(
         db_path=config.studio.db_path, models_dir=config.studio.models_dir
     )
     custom_recognizer = CustomGestureRecognizer(registry)
     loaded_models = custom_recognizer.refresh_active_models()
     action_manager = ActionManager(db_path=config.studio.db_path)
-    logger.info("Loaded %d active custom gesture model(s).", loaded_models)
+
+    # Phase 4: Gesture OS Engine (disabled by default on startup for safety)
+    gesture_os = GestureOSEngine(config=config.gesture_os)
+    logger.info(
+        "Loaded %d custom model(s). Gesture OS state: %s (Press 'O' to toggle, 'X' for emergency stop).",
+        loaded_models,
+        gesture_os.dispatcher.state.value.upper(),
+    )
 
     try:
         with (
@@ -68,6 +76,7 @@ def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
                 )
                 stabilized = smoother.smooth(merged_output)
                 action_manager.process_output(stabilized)
+                gesture_os.process_frame(stabilized, tracked_frame)
                 fps = fps_counter.tick()
 
                 for event in stabilized.events:
@@ -83,15 +92,22 @@ def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
                     frame,
                     tracked_frame,
                     fps=fps,
-                    camera_status="CONNECTED",
+                    camera_status=f"OS:{gesture_os.dispatcher.state.value.upper()}",
                     gesture_output=stabilized,
                 )
                 cv2.imshow(config.visualization.window_name, annotated)
 
                 key = cv2.waitKey(1) & 0xFF
-                if key in (ord("q"), ord("Q"), 27):  # 'q' or ESC
+                if key in (ord("q"), ord("Q"), 27):
                     logger.info("Exit requested by user.")
                     break
+                if key in (ord("o"), ord("O")):
+                    if gesture_os.dispatcher.state == OSExecutionState.ACTIVE:
+                        gesture_os.safety.master_disable()
+                    elif gesture_os.dispatcher.state == OSExecutionState.DISABLED:
+                        gesture_os.safety.master_enable()
+                elif key in (ord("x"), ord("X")):
+                    gesture_os.safety.trigger_emergency_stop("Keyboard emergency stop")
 
     except CameraInitializationError as exc:
         logger.error("Camera initialization failed: %s", exc)
@@ -102,6 +118,7 @@ def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
     except KeyboardInterrupt:
         logger.info("Interrupted by user (Ctrl+C).")
     finally:
+        gesture_os.safety.master_disable()
         cv2.destroyAllWindows()
         logger.info("GestureAI shut down cleanly.")
 
