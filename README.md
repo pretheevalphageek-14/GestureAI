@@ -1,56 +1,37 @@
 # GestureAI
 
-**GestureAI** is a modular, real-time dual-hand computer vision and gesture recognition system built with Python, OpenCV, MediaPipe, and NumPy.
+**GestureAI** is a modular, real-time dual-hand computer vision and intelligent gesture recognition system built with Python 3.12, OpenCV, MediaPipe 0.10.21, and NumPy 1.26.4.
 
 ## Project Vision
 
-GestureAI is designed to recognize and track **both hands simultaneously** (21 landmarks per hand, 42 total) as the foundation for:
-- Real-time dual-hand tracking
-- Static & dynamic gesture recognition
-- Custom gesture creation and training
-- Gesture-based desktop control
-- Sign language recognition and translation
-- Two-hand combined gestures and desktop dashboard
+GestureAI recognizes and tracks **both hands simultaneously** (21 landmarks per hand, 42 total) as the foundation for:
+- Real-time dual-hand tracking (Phase 1)
+- Intelligent finger, orientation, static, dynamic, and two-hand combined gesture recognition (Phase 2)
+- Custom gesture studio, Gesture OS desktop control, sign language recognition, and desktop dashboard (Phases 3–6)
 
-## Current Status: Phase 1 — Vision Engine
+## Completed Phases
 
+### Phase 1 — Vision Engine
 - [x] **Module 1:** Project Initialization
-- [ ] **Module 2:** Camera Engine
-- [ ] **Module 3:** Dual-Hand Detection
-- [ ] **Module 4:** Landmark Extraction
-- [ ] **Module 5:** Real-Time Visualization
-- [ ] **Module 6:** Testing and Optimization
+- [x] **Module 2:** Camera Engine (`src/camera/camera.py`)
+- [x] **Module 3:** Dual-Hand Detection (`src/vision/hand_detector.py`, `max_num_hands=2`)
+- [x] **Module 4:** Landmark Extraction (`src/tracking/landmark_tracker.py`, 42 landmarks)
+- [x] **Module 5:** Real-Time Visualization (`src/vision/visualizer.py`, `src/utils/fps_counter.py`)
 
-## Project Structure
+### Phase 2 — Intelligent Dual-Hand Gesture Recognition Engine
+- [x] **Module 1:** Finger State Detection (`src/recognition/finger_detector.py`)
+- [x] **Module 2:** Intelligent Finger Counting (`src/recognition/finger_counter.py`, `0–5` per hand, `0–10` combined)
+- [x] **Module 3:** Hand Orientation & Palm Analysis (`src/recognition/orientation_detector.py`)
+- [x] **Module 4:** Static Gesture Recognition (`src/recognition/static_gesture.py`, 13 built-in + custom rules)
+- [x] **Module 5:** Dynamic Gesture Recognition (`src/recognition/dynamic_gesture.py`, swipes, wave, circles, pinch-and-release, approach/away, move-and-hold)
+- [x] **Module 6:** Two-Hand Combined Gesture Recognition (`src/recognition/two_hand_gesture.py`)
+- [x] **Module 7:** Unified Gesture Classification Engine (`src/recognition/gesture_classifier.py`)
+- [x] **Module 8:** Prediction Smoothing & Stability Engine (`src/recognition/prediction_smoother.py`)
 
-```text
-GestureAI/
-├── config/
-│   ├── __init__.py
-│   └── settings.py
-├── src/
-│   ├── __init__.py
-│   ├── camera/
-│   │   └── __init__.py
-│   ├── vision/
-│   │   └── __init__.py
-│   ├── tracking/
-│   │   └── __init__.py
-│   └── utils/
-│       └── __init__.py
-├── tests/
-│   └── __init__.py
-├── main.py
-├── requirements.txt
-├── README.md
-└── .gitignore
-```
+## Setup & Running
 
-## Setup & Installation
-
-1. **Create and activate a virtual environment (Windows PowerShell):**
+1. **Activate virtual environment (Windows PowerShell):**
    ```powershell
-   python -m venv venv
    .\venv\Scripts\Activate.ps1
    ```
 
@@ -59,7 +40,13 @@ GestureAI/
    pip install -r requirements.txt
    ```
 
-3. **Verify installation:**
+3. **Run the live Dual-Hand Gesture Recognition Engine:**
    ```powershell
    python main.py
+   ```
+   *(Press `Q` or `ESC` to exit.)*
+
+4. **Run the automated test suite:**
+   ```powershell
+   python -m unittest discover -s tests -v
    ```

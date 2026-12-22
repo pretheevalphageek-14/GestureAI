@@ -1,6 +1,8 @@
 """Real-time OpenCV visualization for dual-hand landmarks and status HUD."""
 
-from typing import Optional, Tuple
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional, Tuple
 
 import cv2
 import mediapipe as mp
@@ -8,6 +10,9 @@ import numpy as np
 
 from config.settings import VisualizationConfig
 from src.tracking.landmark_tracker import HandLandmarks, TrackedHandsFrame
+
+if TYPE_CHECKING:
+    from src.recognition.prediction_smoother import StabilizedGestureOutput
 
 HAND_CONNECTIONS = tuple(mp.solutions.hands.HAND_CONNECTIONS)
 
@@ -25,26 +30,17 @@ class HandVisualizer:
         tracked_frame: TrackedHandsFrame,
         fps: float,
         camera_status: str = "CONNECTED",
+        gesture_output: Optional[StabilizedGestureOutput] = None,
     ) -> np.ndarray:
-        """Draw hand skeletons and HUD overlay onto a copy of the frame.
-
-        Args:
-            frame_bgr: Input BGR frame.
-            tracked_frame: Extracted landmarks for 0, 1, or 2 hands.
-            fps: Current smoothed FPS value.
-            camera_status: Human-readable camera status string.
-
-        Returns:
-            Annotated BGR image ready for display.
-        """
+        """Draw hand skeletons, recognition labels, and HUD overlay onto a copy."""
         output = frame_bgr.copy()
 
         for hand in tracked_frame.hands:
             color = self._color_for_hand(hand.handedness)
             self._draw_hand_skeleton(output, hand, color)
-            self._draw_hand_label(output, hand, color)
+            self._draw_hand_label(output, hand, color, gesture_output)
 
-        self._draw_hud(output, tracked_frame, fps, camera_status)
+        self._draw_hud(output, tracked_frame, fps, camera_status, gesture_output)
         return output
 
     def _color_for_hand(self, handedness: str) -> Tuple[int, int, int]:
@@ -96,12 +92,24 @@ class HandVisualizer:
         canvas: np.ndarray,
         hand: HandLandmarks,
         color: Tuple[int, int, int],
+        gesture_output: Optional[StabilizedGestureOutput] = None,
     ) -> None:
         xs = [pt.pixel_x for pt in hand.landmarks]
         ys = [pt.pixel_y for pt in hand.landmarks]
         label_x = max(10, min(xs))
         label_y = max(30, min(ys) - 12)
         text = f"{hand.handedness} ({hand.confidence:.0%})"
+
+        if gesture_output is not None:
+            raw = gesture_output.raw
+            summary = raw.left_hand if hand.handedness == "Left" else raw.right_hand
+            stab_g = (
+                gesture_output.left_gesture
+                if hand.handedness == "Left"
+                else gesture_output.right_gesture
+            )
+            if summary is not None and stab_g:
+                text = f"{hand.handedness}: {stab_g} [{summary.finger_count}]"
 
         cv2.putText(
             canvas,
@@ -130,10 +138,12 @@ class HandVisualizer:
         tracked_frame: TrackedHandsFrame,
         fps: float,
         camera_status: str,
+        gesture_output: Optional[StabilizedGestureOutput] = None,
     ) -> None:
         height, width = canvas.shape[:2]
         overlay = canvas.copy()
-        cv2.rectangle(overlay, (0, 0), (width, 42), (20, 20, 20), -1)
+        bar_height = 68 if gesture_output is not None else 42
+        cv2.rectangle(overlay, (0, 0), (width, bar_height), (20, 20, 20), -1)
         cv2.addWeighted(overlay, 0.65, canvas, 0.35, 0, canvas)
 
         hud_text = (
@@ -151,3 +161,21 @@ class HandVisualizer:
             1,
             cv2.LINE_AA,
         )
+
+        if gesture_output is not None:
+            comb = gesture_output.combined_gesture
+            total_f = gesture_output.raw.combined_finger_count
+            sub_text = (
+                f"Fingers: {total_f}/10  |  Combined: {comb}  |  "
+                f"Latency: {gesture_output.raw.processing_time_ms:.2f} ms"
+            )
+            cv2.putText(
+                canvas,
+                sub_text,
+                (12, 54),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                (180, 235, 255),
+                1,
+                cv2.LINE_AA,
+            )

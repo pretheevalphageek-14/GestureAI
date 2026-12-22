@@ -37,15 +37,88 @@ class VisualizationConfig:
 
 
 @dataclass(frozen=True)
+class FingerDetectionConfig:
+    """Thresholds for rotation-invariant geometric finger state detection."""
+
+    # Non-thumb finger PIP joint angle thresholds (degrees; 180 = straight)
+    finger_extended_angle_deg: float = 150.0
+    finger_folded_angle_deg: float = 110.0
+
+    # Non-thumb wrist-to-tip / wrist-to-PIP distance ratio thresholds
+    finger_extended_ratio: float = 1.08
+    finger_folded_ratio: float = 0.98
+
+    # Thumb IP joint angle thresholds (degrees)
+    thumb_extended_angle_deg: float = 145.0
+    thumb_folded_angle_deg: float = 120.0
+
+    # Thumb tip-to-index-MCP distance normalized by palm scale (wrist->middle_mcp)
+    thumb_extended_index_dist: float = 0.55
+    thumb_folded_index_dist: float = 0.38
+
+    # Bounds margin for detecting clipped/partially visible fingers
+    visibility_margin: float = 0.05
+
+
+@dataclass(frozen=True)
+class FingerCountingConfig:
+    """Configuration for dual-hand intelligent finger counting."""
+
+    # Policy for FingerState.PARTIALLY_EXTENDED: "exclude" or "include"
+    partial_finger_policy: str = "exclude"
+    # Sliding-window size (frames) per hand for movement stability (1 = no smoothing)
+    smoothing_window: int = 3
+
+
+@dataclass(frozen=True)
+class DynamicGestureConfig:
+    """Configuration for temporal sliding-window dynamic gesture recognition."""
+
+    window_size: int = 20
+    min_samples: int = 6
+    smoothing_alpha: float = 0.45
+    swipe_min_displacement: float = 0.18
+    swipe_min_velocity: float = 0.40
+    swipe_straightness_ratio: float = 0.85
+    wave_min_reversals: int = 2
+    wave_min_amplitude: float = 0.07
+    circle_min_angle_rad: float = 4.5
+    approach_scale_ratio: float = 0.25
+    hold_max_displacement: float = 0.025
+    hold_min_duration_sec: float = 0.40
+    pinch_threshold: float = 0.28
+    cooldown_sec: float = 0.55
+    max_missing_frames: int = 5
+
+
+@dataclass(frozen=True)
+class SmoothingConfig:
+    """Configuration for temporal prediction smoothing and event stabilization."""
+
+    static_window_size: int = 5
+    static_confirm_count: int = 3
+    static_min_confidence: float = 0.60
+    dynamic_min_confidence: float = 0.70
+    combined_window_size: int = 4
+    combined_confirm_count: int = 2
+    combined_min_confidence: float = 0.65
+    event_cooldown_sec: float = 0.35
+
+
+@dataclass(frozen=True)
 class AppConfig:
     """Top-level application metadata and runtime settings."""
 
     app_name: str = "GestureAI"
-    version: str = "0.1.0-phase1"
+    version: str = "0.2.0-phase2"
     log_level: str = "INFO"
     camera: CameraConfig = field(default_factory=CameraConfig)
     hand_detection: HandDetectionConfig = field(default_factory=HandDetectionConfig)
     visualization: VisualizationConfig = field(default_factory=VisualizationConfig)
+    finger_detection: FingerDetectionConfig = field(default_factory=FingerDetectionConfig)
+    finger_counting: FingerCountingConfig = field(default_factory=FingerCountingConfig)
+    dynamic_gesture: DynamicGestureConfig = field(default_factory=DynamicGestureConfig)
+    smoothing: SmoothingConfig = field(default_factory=SmoothingConfig)
 
 
 DEFAULT_CONFIG = AppConfig()
