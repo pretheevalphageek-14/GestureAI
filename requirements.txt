@@ -1,0 +1,6 @@
+# GestureAI Phase 1: Vision Engine Dependencies
+# Python 3.12+
+
+mediapipe==0.10.21
+numpy==1.26.4
+opencv-python>=4.8.0

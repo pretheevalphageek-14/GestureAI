@@ -1,0 +1,31 @@
+# Python virtual environments
+venv/
+.venv/
+env/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# IDE & Editor settings
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment & Logs
+.env
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Original reference repository (never modify or track)
+hand-gesture-recognition-mediapipe/
