@@ -106,11 +106,20 @@ class SmoothingConfig:
 
 
 @dataclass(frozen=True)
+class StudioConfig:
+    """Configuration for Phase 3 Custom Gesture Studio storage and defaults."""
+
+    datasets_dir: str = "datasets"
+    models_dir: str = "models"
+    db_path: str = "datasets/gestureai_studio.db"
+
+
+@dataclass(frozen=True)
 class AppConfig:
     """Top-level application metadata and runtime settings."""
 
     app_name: str = "GestureAI"
-    version: str = "0.2.0-phase2"
+    version: str = "0.3.0-phase3"
     log_level: str = "INFO"
     camera: CameraConfig = field(default_factory=CameraConfig)
     hand_detection: HandDetectionConfig = field(default_factory=HandDetectionConfig)
@@ -119,6 +128,7 @@ class AppConfig:
     finger_counting: FingerCountingConfig = field(default_factory=FingerCountingConfig)
     dynamic_gesture: DynamicGestureConfig = field(default_factory=DynamicGestureConfig)
     smoothing: SmoothingConfig = field(default_factory=SmoothingConfig)
+    studio: StudioConfig = field(default_factory=StudioConfig)
 
 
 DEFAULT_CONFIG = AppConfig()

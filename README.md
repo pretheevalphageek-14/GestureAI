@@ -1,13 +1,6 @@
 # GestureAI
 
-**GestureAI** is a modular, real-time dual-hand computer vision and intelligent gesture recognition system built with Python 3.12, OpenCV, MediaPipe 0.10.21, and NumPy 1.26.4.
-
-## Project Vision
-
-GestureAI recognizes and tracks **both hands simultaneously** (21 landmarks per hand, 42 total) as the foundation for:
-- Real-time dual-hand tracking (Phase 1)
-- Intelligent finger, orientation, static, dynamic, and two-hand combined gesture recognition (Phase 2)
-- Custom gesture studio, Gesture OS desktop control, sign language recognition, and desktop dashboard (Phases 3–6)
+**GestureAI** is a modular, real-time dual-hand computer vision, intelligent gesture recognition, and custom gesture learning platform built with Python 3.12, OpenCV, MediaPipe 0.10.21, NumPy 1.26.4, and Scikit-learn.
 
 ## Completed Phases
 
@@ -22,11 +15,28 @@ GestureAI recognizes and tracks **both hands simultaneously** (21 landmarks per 
 - [x] **Module 1:** Finger State Detection (`src/recognition/finger_detector.py`)
 - [x] **Module 2:** Intelligent Finger Counting (`src/recognition/finger_counter.py`, `0–5` per hand, `0–10` combined)
 - [x] **Module 3:** Hand Orientation & Palm Analysis (`src/recognition/orientation_detector.py`)
-- [x] **Module 4:** Static Gesture Recognition (`src/recognition/static_gesture.py`, 13 built-in + custom rules)
-- [x] **Module 5:** Dynamic Gesture Recognition (`src/recognition/dynamic_gesture.py`, swipes, wave, circles, pinch-and-release, approach/away, move-and-hold)
+- [x] **Module 4:** Static Gesture Recognition (`src/recognition/static_gesture.py`)
+- [x] **Module 5:** Dynamic Gesture Recognition (`src/recognition/dynamic_gesture.py`)
 - [x] **Module 6:** Two-Hand Combined Gesture Recognition (`src/recognition/two_hand_gesture.py`)
 - [x] **Module 7:** Unified Gesture Classification Engine (`src/recognition/gesture_classifier.py`)
 - [x] **Module 8:** Prediction Smoothing & Stability Engine (`src/recognition/prediction_smoother.py`)
+
+### Phase 3 — Custom Gesture Studio & Learning System
+- [x] **Module 1:** Custom Gesture Creation (`src/custom_gestures/gesture_manager.py`)
+- [x] **Module 2:** Gesture Recording Studio (`src/custom_gestures/gesture_recorder.py`)
+- [x] **Module 3:** Dataset Collection Engine (`src/custom_gestures/dataset_collector.py`)
+- [x] **Module 4:** Dataset Labeling & Management (`src/custom_gestures/dataset_labeler.py`)
+- [x] **Module 5:** Dataset Preprocessing Engine (`src/custom_gestures/preprocessing.py`)
+- [x] **Module 6:** Custom Model Training Engine (`src/custom_gestures/model_trainer.py`)
+- [x] **Module 7:** Model Evaluation Engine (`src/custom_gestures/model_evaluator.py`)
+- [x] **Module 8:** Model Management System (`src/custom_gestures/model_registry.py`)
+- [x] **Module 9:** Custom Gesture Recognition (`src/custom_gestures/custom_recognizer.py`)
+- [x] **Module 10:** Custom Action Assignment (`src/custom_gestures/action_manager.py`)
+
+## Data & Privacy
+- Webcam frames and recordings are processed **locally**.
+- Metadata (gesture definitions, sample index, annotation history, model registry, action bindings) is stored in `datasets/gestureai_studio.db`.
+- Sample landmark arrays are stored locally in `datasets/<dataset_name>/samples/*.npz` and trained models in `models/*.joblib` (git-ignored).
 
 ## Setup & Running
 
@@ -40,7 +50,7 @@ GestureAI recognizes and tracks **both hands simultaneously** (21 landmarks per 
    pip install -r requirements.txt
    ```
 
-3. **Run the live Dual-Hand Gesture Recognition Engine:**
+3. **Run the live Dual-Hand Gesture Engine:**
    ```powershell
    python main.py
    ```

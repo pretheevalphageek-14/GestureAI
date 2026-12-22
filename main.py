@@ -1,4 +1,4 @@
-"""Entry point for the GestureAI Phase 2 Intelligent Gesture Recognition Engine."""
+"""Entry point for the GestureAI Vision, Recognition, and Custom Studio Engine."""
 
 import logging
 import sys
@@ -8,6 +8,11 @@ import cv2
 
 from config.settings import AppConfig, DEFAULT_CONFIG
 from src.camera import Camera, CameraDisconnectedError, CameraInitializationError
+from src.custom_gestures import (
+    ActionManager,
+    CustomGestureRecognizer,
+    ModelRegistry,
+)
 from src.recognition import PredictionSmoother, UnifiedGestureClassifier
 from src.tracking import LandmarkTracker
 from src.utils import FPSCounter
@@ -23,7 +28,7 @@ def configure_logging(level: str = DEFAULT_CONFIG.log_level) -> None:
 
 
 def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
-    """Run the real-time dual-hand tracking and gesture recognition loop."""
+    """Run the real-time dual-hand tracking, recognition, and custom action loop."""
     logger = logging.getLogger(config.app_name)
     logger.info("Starting %s (%s)...", config.app_name, config.version)
 
@@ -32,6 +37,15 @@ def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
     smoother = PredictionSmoother(config.smoothing)
     visualizer = HandVisualizer(config.visualization)
     fps_counter = FPSCounter()
+
+    # Phase 3: Load active custom models & action bindings (no-op if none configured)
+    registry = ModelRegistry(
+        db_path=config.studio.db_path, models_dir=config.studio.models_dir
+    )
+    custom_recognizer = CustomGestureRecognizer(registry)
+    loaded_models = custom_recognizer.refresh_active_models()
+    action_manager = ActionManager(db_path=config.studio.db_path)
+    logger.info("Loaded %d active custom gesture model(s).", loaded_models)
 
     try:
         with (
@@ -45,10 +59,15 @@ def run_vision_engine(config: AppConfig = DEFAULT_CONFIG) -> int:
 
                 detected_hands = detector.detect(frame)
                 tracked_frame = tracker.extract(detected_hands, frame_w, frame_h)
-                raw_output = classifier.classify(
-                    tracked_frame, timestamp=time.perf_counter()
+                ts = time.perf_counter()
+
+                raw_output = classifier.classify(tracked_frame, timestamp=ts)
+                custom_frame = custom_recognizer.predict(tracked_frame)
+                merged_output = custom_recognizer.merge_with_phase2(
+                    raw_output, custom_frame
                 )
-                stabilized = smoother.smooth(raw_output)
+                stabilized = smoother.smooth(merged_output)
+                action_manager.process_output(stabilized)
                 fps = fps_counter.tick()
 
                 for event in stabilized.events:

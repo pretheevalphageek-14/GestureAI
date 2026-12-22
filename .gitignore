@@ -29,3 +29,12 @@ Thumbs.db
 
 # Original reference repository (never modify or track)
 hand-gesture-recognition-mediapipe/
+
+# Local Phase 3 datasets, recordings, trained models, and SQLite metadata
+datasets/*
+!datasets/.gitkeep
+models/*
+!models/.gitkeep
+*.db
+*.sqlite
+
