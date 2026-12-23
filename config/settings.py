@@ -126,11 +126,23 @@ class GestureOSConfig:
 
 
 @dataclass(frozen=True)
+class ISLConfig:
+    """Configuration for Phase 5 Indian Sign Language (ISL) engine."""
+
+    min_confidence: float = 0.65
+    sequence_length: int = 16
+    smoothing_window: int = 4
+    datasets_dir: str = "datasets/isl"
+    models_dir: str = "models/isl"
+    db_path: str = "datasets/isl/isl_studio.db"
+
+
+@dataclass(frozen=True)
 class AppConfig:
     """Top-level application metadata and runtime settings."""
 
     app_name: str = "GestureAI"
-    version: str = "0.4.0-phase4"
+    version: str = "0.5.0-phase5"
     log_level: str = "INFO"
     camera: CameraConfig = field(default_factory=CameraConfig)
     hand_detection: HandDetectionConfig = field(default_factory=HandDetectionConfig)
@@ -141,6 +153,7 @@ class AppConfig:
     smoothing: SmoothingConfig = field(default_factory=SmoothingConfig)
     studio: StudioConfig = field(default_factory=StudioConfig)
     gesture_os: GestureOSConfig = field(default_factory=GestureOSConfig)
+    isl: ISLConfig = field(default_factory=ISLConfig)
 
 
 DEFAULT_CONFIG = AppConfig()
