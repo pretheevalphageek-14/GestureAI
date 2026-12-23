@@ -207,6 +207,17 @@ class ModelRegistry:
             )
         return self.get_model(model_id)
 
+    def deactivate_model(self, model_id: str) -> ModelRecord:
+        """Deactivate and unload a registered model."""
+        self.get_model(model_id)
+        self.unload_model(model_id)
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE model_registry SET is_active = 0 WHERE model_id = ?",
+                (model_id,),
+            )
+        return self.get_model(model_id)
+
     def get_active_model(
         self, gesture_type: str, hand_mode: str
     ) -> Optional[ModelRecord]:

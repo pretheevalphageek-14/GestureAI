@@ -1,0 +1,613 @@
+"""Centralized backend state service for the GestureAI Command Center."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections import deque
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Deque, Dict, List, Optional
+
+from config.settings import AppConfig, DEFAULT_CONFIG
+from src.custom_gestures import (
+    CustomGestureManager,
+    CustomModelTrainer,
+    DatasetCollector,
+    DatasetLabeler,
+    DatasetPreprocessor,
+    ModelEvaluator,
+    ModelRegistry,
+    PreprocessingConfig,
+    TrainingAlgorithm,
+    TrainingConfig,
+)
+from src.dashboard.live_runner import LiveVisionRunner
+from src.gesture_os import GestureOSEngine
+from src.isl import ISLTranslationPipeline, ISLTTSController, NullTTSBackend
+
+
+@dataclass(frozen=True)
+class NotificationItem:
+    """Real system notification entry."""
+
+    id: str
+    level: str  # "info", "success", "warning", "error"
+    title: str
+    message: str
+    timestamp: str
+
+
+class CommandCenterService:
+    """Coordinates real Phases 1-5 services for the Phase 6 Command Center API."""
+
+    def __init__(self, config: Optional[AppConfig] = None) -> None:
+        self.config = config or DEFAULT_CONFIG
+        self.gesture_manager = CustomGestureManager(db_path=self.config.studio.db_path)
+        self.dataset_collector = DatasetCollector(
+            datasets_dir=self.config.studio.datasets_dir,
+            db_path=self.config.studio.db_path,
+        )
+        self.dataset_labeler = DatasetLabeler(self.dataset_collector)
+        self.model_registry = ModelRegistry(
+            db_path=self.config.studio.db_path, models_dir=self.config.studio.models_dir
+        )
+        self.gesture_os = GestureOSEngine(config=self.config.gesture_os)
+        self.isl_pipeline = ISLTranslationPipeline(
+            config=self.config.isl,
+            tts=ISLTTSController(backend=NullTTSBackend()),
+        )
+
+        self.camera_status: str = "STOPPED"
+        self.camera_error: Optional[str] = None
+        self.active_mode: str = "recognition"
+        self.fps: float = 0.0
+        self.latency_ms: float = 0.0
+        self.hands_detected: int = 0
+        self.current_gesture: str = "none"
+        self.left_hand: Dict[str, Any] = {
+            "detected": False,
+            "hand": "Left",
+            "gesture": "none",
+            "gesture_type": "none",
+            "static_gesture": "none",
+            "dynamic_gesture": "none",
+            "confidence": 0.0,
+            "finger_count": 0,
+            "palm_facing": "unknown",
+        }
+        self.right_hand: Dict[str, Any] = {
+            "detected": False,
+            "hand": "Right",
+            "gesture": "none",
+            "gesture_type": "none",
+            "static_gesture": "none",
+            "dynamic_gesture": "none",
+            "confidence": 0.0,
+            "finger_count": 0,
+            "palm_facing": "unknown",
+        }
+        self.combined_gesture: Dict[str, Any] = {
+            "name": "none",
+            "detected": False,
+            "confidence": 0.0,
+        }
+        self.performance_history: Deque[Dict[str, Any]] = deque(maxlen=30)
+        self.total_recognitions: int = 0
+        self.gesture_counts: Dict[str, int] = {}
+
+        self.notifications: Deque[NotificationItem] = deque(maxlen=100)
+        self.live_runner = LiveVisionRunner(self)
+        self.training_status: Dict[str, Any] = {
+            "status": "idle",
+            "progress": 0.0,
+            "message": "Ready to train",
+            "logs": [],
+            "model_id": None,
+        }
+        self._profiles_path = Path(self.config.studio.db_path).parent / "profiles.json"
+        self._profiles: List[Dict[str, Any]] = []
+        self._active_profile_id: str = "prof_default"
+        self._load_profiles()
+        self.add_notification(
+            "info",
+            "Command Center Ready",
+            f"GestureAI {self.config.version} initialized. Camera idle.",
+        )
+
+    VALID_MODES = ("recognition", "studio", "isl", "gesture_os")
+
+    def set_active_mode(self, mode: str) -> Dict[str, str]:
+        """Switch active Command Center mode and log a real activity entry."""
+        if mode not in self.VALID_MODES:
+            raise ValueError(f"Unsupported mode '{mode}'. Must be one of {self.VALID_MODES}.")
+        self.active_mode = mode
+        self.add_notification("info", "Mode Changed", f"Active recognition mode set to '{mode}'.")
+        return {"active_mode": self.active_mode}
+
+    def record_telemetry(
+        self,
+        *,
+        fps: float,
+        latency_ms: float,
+        hands_detected: int,
+        current_gesture: Optional[str] = None,
+        left_hand: Optional[Dict[str, Any]] = None,
+        right_hand: Optional[Dict[str, Any]] = None,
+        combined_gesture: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Record genuine runtime telemetry into live state and bounded history."""
+        self.fps = float(fps)
+        self.latency_ms = float(latency_ms)
+        self.hands_detected = int(hands_detected)
+        if current_gesture is not None:
+            self.current_gesture = current_gesture
+            if current_gesture not in ("none", "unknown", "paused", ""):
+                self.total_recognitions += 1
+                self.gesture_counts[current_gesture] = (
+                    self.gesture_counts.get(current_gesture, 0) + 1
+                )
+        if left_hand is not None:
+            self.left_hand = left_hand
+        if right_hand is not None:
+            self.right_hand = right_hand
+        if combined_gesture is not None:
+            self.combined_gesture = combined_gesture
+        self.performance_history.append(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "fps": round(self.fps, 1),
+                "latency_ms": round(self.latency_ms, 2),
+                "hands_detected": self.hands_detected,
+            }
+        )
+
+    def add_notification(self, level: str, title: str, message: str) -> NotificationItem:
+        item = NotificationItem(
+            id=f"ntf_{uuid.uuid4().hex[:8]}",
+            level=level,
+            title=title,
+            message=message,
+            timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+        self.notifications.appendleft(item)
+        return item
+
+    def get_status(self) -> Dict[str, Any]:
+        """Return genuine live status across all Phases 1-5 subsystems."""
+        custom_gestures = self.gesture_manager.list_gestures()
+        models = self.model_registry.list_models()
+        active_models = [m for m in models if m.is_active]
+
+        return {
+            "app_name": self.config.app_name,
+            "version": self.config.version,
+            "camera_status": self.camera_status,
+            "camera_error": self.camera_error,
+            "camera_index": self.live_runner.camera_index,
+            "live_paused": self.live_runner.is_paused,
+            "active_mode": self.active_mode,
+            "hands_detected": self.hands_detected,
+            "current_gesture": self.current_gesture,
+            "left_hand": dict(self.left_hand),
+            "right_hand": dict(self.right_hand),
+            "combined_gesture": dict(self.combined_gesture),
+            "fps": round(self.fps, 1),
+            "latency_ms": round(self.latency_ms, 2),
+            "performance_history": list(self.performance_history),
+            "gesture_os": {
+                "state": self.gesture_os.dispatcher.state.value,
+                "registered_actions": len(self.gesture_os.dispatcher.registry.list_actions()),
+                "active_mappings": len(self.gesture_os.dispatcher.list_mappings()),
+            },
+            "isl": {
+                "enabled": self.isl_pipeline.enabled,
+                "registered_signs": len(self.isl_pipeline.engine.registry.list_signs()),
+                "current_sign": (
+                    self.isl_pipeline.last_result.label
+                    if self.isl_pipeline.last_result
+                    else "none"
+                ),
+            },
+            "studio": {
+                "custom_gestures_count": len(custom_gestures),
+                "models_count": len(models),
+                "active_models_count": len(active_models),
+                "active_model_name": active_models[0].model_name if active_models else None,
+            },
+        }
+
+    def list_notifications(self) -> List[Dict[str, Any]]:
+        return [asdict(n) for n in self.notifications]
+
+    def clear_notifications(self) -> None:
+        self.notifications.clear()
+
+    def trigger_emergency_stop(self, reason: str = "Command Center E-Stop") -> Dict[str, Any]:
+        self.gesture_os.safety.trigger_emergency_stop(reason)
+        self.add_notification("warning", "Emergency Stop", reason)
+        return {"state": self.gesture_os.dispatcher.state.value, "reason": reason}
+
+    def train_custom_model(
+        self,
+        *,
+        model_name: str,
+        algorithm: str = "random_forest",
+        gesture_type: str = "static",
+        hand_mode: str = "single_hand",
+        n_estimators: int = 120,
+        svm_c: float = 2.0,
+        knn_neighbors: int = 3,
+        random_seed: int = 42,
+        activate: bool = True,
+    ) -> Dict[str, Any]:
+        """Train, evaluate, and register a custom gesture model from collected samples."""
+        logs: List[str] = []
+        self.training_status = {
+            "status": "running",
+            "progress": 0.05,
+            "message": f"Preparing {gesture_type} ({hand_mode}) dataset...",
+            "logs": logs,
+            "model_id": None,
+        }
+
+        def _log(msg: str, progress: float) -> None:
+            logs.append(f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}] {msg}")
+            self.training_status = {
+                "status": "running",
+                "progress": round(progress, 2),
+                "message": msg,
+                "logs": list(logs),
+                "model_id": None,
+            }
+
+        try:
+            algo_enum = TrainingAlgorithm(algorithm)
+            all_samples = self.dataset_collector.list_samples()
+            matching = [
+                s
+                for s in all_samples
+                if s.gesture_type == gesture_type and s.hand_mode == hand_mode
+            ]
+            if not matching:
+                raise ValueError(
+                    f"No samples found for {gesture_type} ({hand_mode}). Record samples first."
+                )
+            distinct_labels = {s.gesture_label for s in matching}
+            if len(distinct_labels) < 2:
+                raise ValueError(
+                    f"At least 2 distinct gesture classes are required to train (found {len(distinct_labels)})."
+                )
+
+            _log(f"Loaded {len(matching)} sample(s) across {len(distinct_labels)} class(es).", 0.2)
+            preprocessor = DatasetPreprocessor(PreprocessingConfig(random_seed=random_seed))
+            split = preprocessor.prepare_dataset(self.dataset_collector, samples=matching)
+            _log(
+                f"Prepared split: train={len(split.y_train)}, val={len(split.y_val)}, test={len(split.y_test)}.",
+                0.45,
+            )
+
+            existing = self.model_registry.list_models(model_name=model_name)
+            next_version = (max((m.version for m in existing), default=0)) + 1
+
+            trainer = CustomModelTrainer(models_dir=self.config.studio.models_dir)
+            train_cfg = TrainingConfig(
+                algorithm=algo_enum,
+                random_seed=random_seed,
+                n_estimators=n_estimators,
+                svm_c=svm_c,
+                knn_neighbors=knn_neighbors,
+                gesture_type=gesture_type,
+                hand_mode=hand_mode,
+            )
+            artifact = trainer.train(
+                split=split,
+                model_name=model_name,
+                config=train_cfg,
+                version=next_version,
+                progress_callback=lambda m, p: _log(m, 0.45 + p * 0.35),
+            )
+            _log("Evaluating trained model on train/val/test splits...", 0.85)
+            evaluator = ModelEvaluator()
+            report = evaluator.evaluate(artifact, split)
+
+            record = self.model_registry.register_model(
+                artifact=artifact,
+                dataset_ref=self.dataset_collector.dataset_name,
+                evaluation_report=report,
+                activate=activate,
+            )
+            _log(f"Registered model '{record.model_name}' v{record.version} ({record.model_id}).", 1.0)
+            self.training_status = {
+                "status": "completed",
+                "progress": 1.0,
+                "message": f"Trained '{record.model_name}' v{record.version}",
+                "logs": list(logs),
+                "model_id": record.model_id,
+            }
+            self.add_notification(
+                "success",
+                "Model Training Complete",
+                f"'{record.model_name}' v{record.version} ({record.algorithm}) registered.",
+            )
+            return {"model": asdict(record), "evaluation": report.to_dict()}
+        except Exception as exc:
+            logs.append(f"[ERROR] {exc}")
+            self.training_status = {
+                "status": "failed",
+                "progress": 0.0,
+                "message": str(exc),
+                "logs": list(logs),
+                "model_id": None,
+            }
+            self.add_notification("error", "Model Training Failed", str(exc))
+            raise
+
+    # --- Module 6: ISL Workspace State & Actions ---
+
+    def get_isl_state(self) -> Dict[str, Any]:
+        s_state = self.isl_pipeline.sentence_builder.get_state()
+        last = self.isl_pipeline.last_result
+        signs = self.isl_pipeline.engine.registry.list_signs()
+        return {
+            "enabled": self.isl_pipeline.enabled,
+            "auto_speak": self.isl_pipeline.auto_speak_on_confirm,
+            "current_sign": last.label if last else "none",
+            "confidence": round(float(last.confidence), 3) if last else 0.0,
+            "category": last.category.value if (last and last.category) else None,
+            "is_unknown": last.is_unknown if last else True,
+            "recognized_text": self.isl_pipeline.translator.get_text(),
+            "sentence_preview": s_state.preview,
+            "confirmed_sentences": list(s_state.confirmed_sentences),
+            "vocabulary": [
+                {
+                    "label": s.label,
+                    "category": s.category.value,
+                    "motion_type": s.motion_type.value,
+                    "hand_mode": s.hand_mode.value,
+                }
+                for s in signs
+            ],
+        }
+
+    def perform_isl_action(self, action: str) -> Dict[str, Any]:
+        if action == "space":
+            self.isl_pipeline.translator.insert_space()
+        elif action == "backspace":
+            self.isl_pipeline.translator.backspace()
+        elif action == "clear":
+            self.isl_pipeline.sentence_builder.clear_all()
+        elif action == "confirm_speak":
+            spoken = self.isl_pipeline.confirm_and_speak()
+            if spoken:
+                self.add_notification("info", "ISL Sentence Confirmed", spoken)
+        elif action == "stop_speech":
+            self.isl_pipeline.stop_speech()
+        elif action == "toggle_auto_speak":
+            self.isl_pipeline.auto_speak_on_confirm = not self.isl_pipeline.auto_speak_on_confirm
+        else:
+            raise ValueError(f"Unsupported ISL action '{action}'.")
+        return self.get_isl_state()
+
+    # --- Module 7: Gesture OS Control Center ---
+
+    def get_gesture_os_state(self) -> Dict[str, Any]:
+        mappings = self.gesture_os.dispatcher.list_mappings()
+        return {
+            "state": self.gesture_os.dispatcher.state.value,
+            "cursor_control_enabled": self.gesture_os.cursor_control_enabled,
+            "registered_actions": sorted(self.gesture_os.dispatcher.registry.list_actions()),
+            "mappings": [
+                {
+                    "gesture": m.gesture,
+                    "action": m.action,
+                    "hand": m.hand,
+                    "cooldown_sec": m.cooldown_sec,
+                    "enabled": m.enabled,
+                }
+                for m in mappings
+            ],
+            "mouse_sensitivity": round(float(self.gesture_os.mouse.config.sensitivity), 2),
+            "scroll_speed": round(float(self.gesture_os.scroll.config.scroll_speed), 2),
+            "pinch_threshold": round(float(self.gesture_os.click.config.pinch_threshold), 3),
+        }
+
+    # --- Module 8: Analytics & Performance ---
+
+    def get_analytics(self) -> Dict[str, Any]:
+        stats = self.dataset_labeler.get_statistics()
+        models = self.model_registry.list_models()
+        error_count = sum(1 for n in self.notifications if n.level == "error")
+        return {
+            "total_recognitions": self.total_recognitions,
+            "gesture_counts": dict(self.gesture_counts),
+            "error_count": error_count,
+            "performance_history": list(self.performance_history),
+            "dataset": {
+                "total_samples": stats.total_samples,
+                "counts_by_label": stats.counts_by_label,
+                "counts_by_handedness": stats.counts_by_handedness,
+                "counts_by_type": stats.counts_by_type,
+                "session_count": stats.session_count,
+            },
+            "models": [
+                {
+                    "model_id": m.model_id,
+                    "model_name": m.model_name,
+                    "version": m.version,
+                    "algorithm": m.algorithm,
+                    "eval_accuracy": m.evaluation_metrics.get("eval_accuracy"),
+                    "train_accuracy": m.evaluation_metrics.get("train_accuracy"),
+                    "is_active": m.is_active,
+                }
+                for m in models
+            ],
+        }
+
+    # --- Module 9: User Profiles ---
+
+    def _load_profiles(self) -> None:
+        default_profile = {
+            "profile_id": "prof_default",
+            "name": "Default Operator",
+            "preferred_hand": "right",
+            "cursor_sensitivity": 1.2,
+            "recognition_threshold": round(float(self.config.smoothing.static_min_confidence), 2),
+            "theme": "dark",
+            "camera_index": self.config.camera.device_index,
+        }
+        if self._profiles_path.exists():
+            try:
+                data = json.loads(self._profiles_path.read_text(encoding="utf-8"))
+                self._profiles = data.get("profiles") or [default_profile]
+                self._active_profile_id = data.get("active_profile_id") or self._profiles[0]["profile_id"]
+                return
+            except Exception:
+                pass
+        self._profiles = [default_profile]
+        self._active_profile_id = "prof_default"
+        self._save_profiles()
+
+    def _save_profiles(self) -> None:
+        self._profiles_path.parent.mkdir(parents=True, exist_ok=True)
+        self._profiles_path.write_text(
+            json.dumps(
+                {"active_profile_id": self._active_profile_id, "profiles": self._profiles},
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+    def list_profiles(self) -> Dict[str, Any]:
+        return {
+            "active_profile_id": self._active_profile_id,
+            "items": list(self._profiles),
+        }
+
+    def create_profile(
+        self,
+        *,
+        name: str,
+        preferred_hand: str = "right",
+        cursor_sensitivity: float = 1.2,
+        recognition_threshold: float = 0.7,
+        theme: str = "dark",
+        camera_index: int = 0,
+    ) -> Dict[str, Any]:
+        clean = name.strip()
+        if not clean:
+            raise ValueError("Profile name cannot be empty.")
+        prof = {
+            "profile_id": f"prof_{uuid.uuid4().hex[:8]}",
+            "name": clean,
+            "preferred_hand": preferred_hand,
+            "cursor_sensitivity": float(cursor_sensitivity),
+            "recognition_threshold": float(recognition_threshold),
+            "theme": theme,
+            "camera_index": int(camera_index),
+        }
+        self._profiles.append(prof)
+        self._save_profiles()
+        self.add_notification("success", "Profile Created", f"Created profile '{clean}'.")
+        return prof
+
+    def activate_profile(self, profile_id: str) -> Dict[str, Any]:
+        prof = next((p for p in self._profiles if p["profile_id"] == profile_id), None)
+        if prof is None:
+            raise ValueError(f"Profile '{profile_id}' not found.")
+        self._active_profile_id = profile_id
+        self.gesture_os.mouse.config = replace(
+            self.gesture_os.mouse.config, sensitivity=float(prof["cursor_sensitivity"])
+        )
+        self._save_profiles()
+        self.add_notification("info", "Profile Activated", f"Switched to '{prof['name']}'.")
+        return prof
+
+    def delete_profile(self, profile_id: str) -> bool:
+        if profile_id == "prof_default":
+            raise ValueError("Cannot delete the default profile.")
+        before = len(self._profiles)
+        self._profiles = [p for p in self._profiles if p["profile_id"] != profile_id]
+        if len(self._profiles) == before:
+            return False
+        if self._active_profile_id == profile_id:
+            self._active_profile_id = "prof_default"
+        self._save_profiles()
+        return True
+
+    # --- Module 10: Settings & Configuration ---
+
+    def get_settings(self) -> Dict[str, Any]:
+        return {
+            "general": {
+                "app_name": self.config.app_name,
+                "version": self.config.version,
+            },
+            "camera": {
+                "device_index": self.config.camera.device_index,
+                "width": self.config.camera.width,
+                "height": self.config.camera.height,
+                "fps": self.config.camera.fps,
+            },
+            "recognition": {
+                "static_confidence_threshold": self.config.smoothing.static_min_confidence,
+                "smoothing_window": self.config.smoothing.static_window_size,
+            },
+            "isl": {
+                "min_confidence": self.config.isl.min_confidence,
+                "auto_speak_on_confirm": self.isl_pipeline.auto_speak_on_confirm,
+            },
+            "gesture_os": {
+                "default_cooldown_sec": self.config.gesture_os.default_cooldown_sec,
+                "cursor_control_enabled": self.gesture_os.cursor_control_enabled,
+            },
+            "storage": {
+                "datasets_dir": self.config.studio.datasets_dir,
+                "models_dir": self.config.studio.models_dir,
+                "db_path": self.config.studio.db_path,
+                "local_processing_only": True,
+            },
+        }
+
+    def update_settings(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        cam = payload.get("camera", {})
+        if cam:
+            self.config = replace(
+                self.config,
+                camera=replace(
+                    self.config.camera,
+                    device_index=int(cam.get("device_index", self.config.camera.device_index)),
+                    width=int(cam.get("width", self.config.camera.width)),
+                    height=int(cam.get("height", self.config.camera.height)),
+                    fps=int(cam.get("fps", self.config.camera.fps)),
+                ),
+            )
+        rec = payload.get("recognition", {})
+        if rec:
+            self.config = replace(
+                self.config,
+                smoothing=replace(
+                    self.config.smoothing,
+                    static_min_confidence=float(
+                        rec.get(
+                            "static_confidence_threshold",
+                            self.config.smoothing.static_min_confidence,
+                        )
+                    ),
+                    static_window_size=int(
+                        rec.get("smoothing_window", self.config.smoothing.static_window_size)
+                    ),
+                ),
+            )
+        isl = payload.get("isl", {})
+        if "auto_speak_on_confirm" in isl:
+            self.isl_pipeline.auto_speak_on_confirm = bool(isl["auto_speak_on_confirm"])
+        self.add_notification("info", "Settings Saved", "Configuration updated.")
+        return self.get_settings()
+
+    def reset_settings(self) -> Dict[str, Any]:
+        self.config = DEFAULT_CONFIG
+        self.isl_pipeline.auto_speak_on_confirm = True
+        self.add_notification("info", "Settings Reset", "Restored default configuration.")
+        return self.get_settings()

@@ -38,3 +38,7 @@ models/*
 *.db
 *.sqlite
 
+# Phase 6 Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/
+

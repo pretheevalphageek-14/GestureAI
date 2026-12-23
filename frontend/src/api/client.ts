@@ -1,0 +1,163 @@
+import type {
+  AnalyticsData,
+  AppSettings,
+  CustomGestureItem,
+  DatasetSampleItem,
+  DatasetStats,
+  GestureCategoryId,
+  GestureOSState,
+  ISLState,
+  ModelRecordItem,
+  NotificationItem,
+  RecognitionMode,
+  RecordingStatus,
+  SystemStatus,
+  TrainingStatus,
+  UserProfileItem,
+} from '../types/system';
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+export const apiClient = {
+  getHealth: () => request<{ status: string; version: string }>('/api/health'),
+  getStatus: () => request<SystemStatus>('/api/status'),
+  setMode: (mode: RecognitionMode) =>
+    request<{ active_mode: string }>('/api/mode', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
+  getNotifications: () => request<{ items: NotificationItem[] }>('/api/notifications'),
+  clearNotifications: () => request<{ status: string }>('/api/notifications', { method: 'DELETE' }),
+  triggerEmergencyStop: () =>
+    request<{ state: string; reason: string }>('/api/emergency-stop', { method: 'POST' }),
+  listCameras: () => request<{ cameras: number[] }>('/api/live/cameras'),
+  startLive: (camera_index: number, mode?: RecognitionMode) =>
+    request<{ camera_status: string; camera_index: number; active_mode: string }>('/api/live/start', {
+      method: 'POST',
+      body: JSON.stringify({ camera_index, mode }),
+    }),
+  stopLive: () => request<{ camera_status: string }>('/api/live/stop', { method: 'POST' }),
+  pauseLive: (paused: boolean) =>
+    request<{ paused: boolean; camera_status: string }>('/api/live/pause', {
+      method: 'POST',
+      body: JSON.stringify({ paused }),
+    }),
+  listStudioGestures: (category?: string, search?: string) => {
+    const params = new URLSearchParams();
+    if (category) params.set('category', category);
+    if (search) params.set('search', search);
+    const qs = params.toString();
+    return request<{ items: CustomGestureItem[] }>(`/api/studio/gestures${qs ? `?${qs}` : ''}`);
+  },
+  createStudioGesture: (payload: {
+    name: string;
+    category: GestureCategoryId;
+    description: string;
+    handedness?: string;
+  }) =>
+    request<CustomGestureItem>('/api/studio/gestures', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateStudioGesture: (
+    gestureId: string,
+    payload: { name?: string; description?: string; handedness?: string }
+  ) =>
+    request<CustomGestureItem>(`/api/studio/gestures/${gestureId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteStudioGesture: (gestureId: string) =>
+    request<{ status: string; gesture_id: string }>(`/api/studio/gestures/${gestureId}`, {
+      method: 'DELETE',
+    }),
+  listStudioSamples: (gestureId?: string) => {
+    const qs = gestureId ? `?gesture_id=${encodeURIComponent(gestureId)}` : '';
+    return request<{ items: DatasetSampleItem[]; stats: DatasetStats }>(`/api/studio/samples${qs}`);
+  },
+  deleteStudioSample: (sampleId: string) =>
+    request<{ status: string; sample_id: string }>(`/api/studio/samples/${sampleId}`, {
+      method: 'DELETE',
+    }),
+  getRecordingStatus: () => request<RecordingStatus>('/api/studio/record/status'),
+  startRecording: (gestureId: string, durationSec: number) =>
+    request<RecordingStatus>('/api/studio/record/start', {
+      method: 'POST',
+      body: JSON.stringify({ gesture_id: gestureId, duration_sec: durationSec }),
+    }),
+  cancelRecording: () =>
+    request<RecordingStatus>('/api/studio/record/cancel', { method: 'POST' }),
+  listModels: () => request<{ items: ModelRecordItem[] }>('/api/models'),
+  getTrainingStatus: () => request<TrainingStatus>('/api/models/training-status'),
+  trainModel: (payload: {
+    model_name: string;
+    algorithm: string;
+    gesture_type: string;
+    hand_mode: string;
+    random_seed: number;
+    activate: boolean;
+  }) =>
+    request<{ model: ModelRecordItem; evaluation: unknown }>('/api/models/train', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  activateModel: (modelId: string) =>
+    request<ModelRecordItem>(`/api/models/${modelId}/activate`, { method: 'POST' }),
+  deactivateModel: (modelId: string) =>
+    request<ModelRecordItem>(`/api/models/${modelId}/deactivate`, { method: 'POST' }),
+  deleteModel: (modelId: string) =>
+    request<{ status: string; model_id: string }>(`/api/models/${modelId}`, {
+      method: 'DELETE',
+    }),
+  getISLState: () => request<ISLState>('/api/isl/state'),
+  islAction: (
+    action: 'space' | 'backspace' | 'clear' | 'confirm_speak' | 'stop_speech' | 'toggle_auto_speak'
+  ) =>
+    request<ISLState>('/api/isl/action', {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  getGestureOSState: () => request<GestureOSState>('/api/gesture-os/state'),
+  enableGestureOS: () => request<GestureOSState>('/api/gesture-os/enable', { method: 'POST' }),
+  disableGestureOS: () => request<GestureOSState>('/api/gesture-os/disable', { method: 'POST' }),
+  resetGestureOSEStop: () =>
+    request<GestureOSState>('/api/gesture-os/reset-estop', { method: 'POST' }),
+  updateGestureOSConfig: (payload: {
+    cursor_control_enabled?: boolean;
+    mouse_sensitivity?: number;
+    scroll_speed?: number;
+    pinch_threshold?: number;
+  }) =>
+    request<GestureOSState>('/api/gesture-os/config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getAnalytics: () => request<AnalyticsData>('/api/analytics'),
+  listProfiles: () => request<{ active_profile_id: string; items: UserProfileItem[] }>('/api/profiles'),
+  createProfile: (payload: Omit<UserProfileItem, 'profile_id'>) =>
+    request<UserProfileItem>('/api/profiles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  activateProfile: (profileId: string) =>
+    request<UserProfileItem>(`/api/profiles/${profileId}/activate`, { method: 'POST' }),
+  deleteProfile: (profileId: string) =>
+    request<{ status: string }>(`/api/profiles/${profileId}`, { method: 'DELETE' }),
+  getSettings: () => request<AppSettings>('/api/settings'),
+  updateSettings: (payload: Partial<AppSettings>) =>
+    request<AppSettings>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  resetSettings: () => request<AppSettings>('/api/settings/reset', { method: 'POST' }),
+};

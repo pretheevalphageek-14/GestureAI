@@ -1,0 +1,162 @@
+import { useCallback, useEffect, useState } from 'react';
+import { apiClient } from './api/client';
+import { AnalyticsView } from './components/analytics/AnalyticsView';
+import { OverviewDashboard } from './components/dashboard/OverviewDashboard';
+import { GestureOSView } from './components/gesture-os/GestureOSView';
+import { ISLWorkspaceView } from './components/isl/ISLWorkspaceView';
+import { Header } from './components/layout/Header';
+import { NotificationsDrawer } from './components/layout/NotificationsDrawer';
+import { Sidebar } from './components/layout/Sidebar';
+import { LiveRecognitionView } from './components/live/LiveRecognitionView';
+import { ModelsTrainingView } from './components/models/ModelsTrainingView';
+import { ProfilesView } from './components/profiles/ProfilesView';
+import { SettingsView } from './components/settings/SettingsView';
+import { CustomGestureStudioView } from './components/studio/CustomGestureStudioView';
+import { ErrorBanner, LoadingState } from './components/ui/Primitives';
+import type { NavRoute, NotificationItem, RecognitionMode, SystemStatus } from './types/system';
+
+const ROUTE_TITLES: Record<NavRoute, string> = {
+  overview: 'Command Center Overview',
+  live: 'Live Gesture Recognition',
+  studio: 'Custom Gesture Studio',
+  models: 'Models & Training',
+  isl: 'ISL Sign Language Translator',
+  'gesture-os': 'Gesture OS Control Center',
+  analytics: 'Analytics & Performance',
+  profiles: 'User Profiles',
+  settings: 'Settings & Configuration',
+};
+
+export function App() {
+  const [route, setRoute] = useState<NavRoute>('overview');
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [status, setStatus] = useState<SystemStatus | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setError(null);
+      const [st, ntf] = await Promise.all([
+        apiClient.getStatus(),
+        apiClient.getNotifications(),
+      ]);
+      setStatus(st);
+      setNotifications(ntf.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reach GestureAI API');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const intervalMs = route === 'live' || route === 'isl' ? 750 : 3000;
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [refresh, route]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && drawerOpen) {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
+
+  const handleEmergencyStop = async () => {
+    try {
+      await apiClient.triggerEmergencyStop();
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Emergency stop failed');
+    }
+  };
+
+  const handleSwitchMode = async (mode: RecognitionMode) => {
+    try {
+      await apiClient.setMode(mode);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Mode switch failed');
+    }
+  };
+
+  const handleClearNotifications = async () => {
+    try {
+      await apiClient.clearNotifications();
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to clear notifications');
+    }
+  };
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <Sidebar
+        activeRoute={route}
+        onSelect={setRoute}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed((c) => !c)}
+      />
+
+      <div className="flex flex-1 flex-col overflow-hidden">
+        <Header
+          title={ROUTE_TITLES[route]}
+          status={status}
+          notificationCount={notifications.length}
+          onEmergencyStop={handleEmergencyStop}
+          onOpenNotifications={() => setDrawerOpen(true)}
+        />
+
+        <main className="flex-1 overflow-y-auto p-6 space-y-5">
+          {error && <ErrorBanner message={error} onRetry={refresh} />}
+
+          {loading ? (
+            <LoadingState />
+          ) : route === 'overview' && status ? (
+            <OverviewDashboard
+              status={status}
+              notifications={notifications}
+              onSwitchMode={handleSwitchMode}
+              onClearNotifications={handleClearNotifications}
+              onNavigate={setRoute}
+            />
+          ) : route === 'live' && status ? (
+            <LiveRecognitionView status={status} onRefresh={refresh} />
+          ) : route === 'studio' && status ? (
+            <CustomGestureStudioView status={status} onRefreshSystem={refresh} />
+          ) : route === 'models' ? (
+            <ModelsTrainingView onRefreshSystem={refresh} />
+          ) : route === 'isl' && status ? (
+            <ISLWorkspaceView status={status} onRefreshSystem={refresh} />
+          ) : route === 'gesture-os' ? (
+            <GestureOSView onRefreshSystem={refresh} />
+          ) : route === 'analytics' ? (
+            <AnalyticsView />
+          ) : route === 'profiles' ? (
+            <ProfilesView onRefreshSystem={refresh} />
+          ) : (
+            <SettingsView onRefreshSystem={refresh} />
+          )}
+        </main>
+      </div>
+
+      <NotificationsDrawer
+        open={drawerOpen}
+        items={notifications}
+        onClose={() => setDrawerOpen(false)}
+        onClear={handleClearNotifications}
+      />
+    </div>
+  );
+}
+
+export default App;
