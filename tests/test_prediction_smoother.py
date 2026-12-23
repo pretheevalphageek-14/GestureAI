@@ -128,6 +128,18 @@ class TestPredictionSmoother(unittest.TestCase):
             any(e.target == "Combined" and e.event_type == "started" for e in s2.events)
         )
 
+    def test_config_validation_rejects_wrong_type_and_non_positive_windows(self) -> None:
+        from config.settings import AppConfig
+
+        with self.assertRaises(TypeError):
+            PredictionSmoother(AppConfig())  # type: ignore[arg-type]
+
+        with self.assertRaises(ValueError):
+            PredictionSmoother(SmoothingConfig(static_window_size=0))
+
+        with self.assertRaises(ValueError):
+            PredictionSmoother(SmoothingConfig(combined_confirm_count=0))
+
 
 if __name__ == "__main__":
     unittest.main()

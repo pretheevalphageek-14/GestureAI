@@ -19,6 +19,7 @@ from src.custom_gestures import (
     RecordingConfig,
     RecordingStatus,
 )
+from src.gesture_os.os_core import OSExecutionState
 from src.intelligence import (
     GestureIntelligenceEngine,
     OptimizedPredictionEngine,
@@ -203,7 +204,7 @@ class LiveVisionRunner:
         cam_cfg = replace(cfg.camera, device_index=self._camera_index)
         tracker = LandmarkTracker()
         classifier = UnifiedGestureClassifier(cfg)
-        smoother = PredictionSmoother(cfg)
+        smoother = PredictionSmoother(cfg.smoothing)
         visualizer = HandVisualizer(cfg.visualization)
         fps_counter = FPSCounter()
         custom_recognizer = CustomGestureRecognizer(self._service.model_registry)
@@ -287,10 +288,21 @@ class LiveVisionRunner:
                             frame, tracked_frame, payload, fps=fps
                         )
                         latency_ms = (time.perf_counter() - t0) * 1000.0
+                        self._service.record_isl_prediction(
+                            label=payload.current_sign,
+                            confidence=payload.confidence,
+                            hands_detected=len(tracked_frame.hands),
+                            detected_hand=(
+                                "Both"
+                                if len(tracked_frame.hands) >= 2
+                                else (tracked_frame.hands[0].handedness if tracked_frame.hands else "none")
+                            ),
+                            category=payload.category,
+                        )
                         self._service.record_telemetry(
                             fps=fps,
                             latency_ms=latency_ms,
-                            hands_detected=tracked_frame.hand_count,
+                            hands_detected=len(tracked_frame.hands),
                             current_gesture=payload.current_sign,
                         )
                     else:
@@ -305,11 +317,20 @@ class LiveVisionRunner:
                         optimized_output = optimizer.optimize(intelligent.output)
                         stabilized = smoother.smooth(optimized_output)
                         action_manager.process_output(stabilized)
-                        if self._service.active_mode == "gesture_os":
-                            self._service.gesture_os.process_frame(stabilized, tracked_frame)
+                        if self._service.gesture_os.dispatcher.state == OSExecutionState.ACTIVE:
+                            os_report = self._service.gesture_os.process_frame(stabilized, tracked_frame)
+                            self._service.last_os_report = {
+                                "cursor_pos": list(os_report.cursor_pos) if os_report.cursor_pos else None,
+                                "drag_state": os_report.drag_state,
+                                "actions_executed": [
+                                    {"action": a.action_name, "success": a.success, "message": a.message}
+                                    for a in os_report.actions_executed
+                                ],
+                                "latency_ms": os_report.latency_ms,
+                            }
 
-                        left_g = stabilized.left_hand.gesture if stabilized.left_hand else "none"
-                        right_g = stabilized.right_hand.gesture if stabilized.right_hand else "none"
+                        left_g = stabilized.left_gesture or "none"
+                        right_g = stabilized.right_gesture or "none"
                         th_res = two_hand_intel.analyze(tracked_frame, left_g, right_g)
                         self._service.two_hand_insight = {
                             "both_present": th_res.both_present,
@@ -348,35 +369,40 @@ class LiveVisionRunner:
                         )
 
                         latency_ms = (time.perf_counter() - t0) * 1000.0
-                        left_payload = _hand_payload(stabilized.left_hand, "Left")
-                        right_payload = _hand_payload(stabilized.right_hand, "Right")
-                        combined_name = (
-                            stabilized.combined_gesture.name
-                            if stabilized.combined_gesture.detected
-                            else "none"
+                        left_payload = _hand_payload(stabilized.raw.left_hand, "Left")
+                        if stabilized.left_gesture is not None:
+                            left_payload["gesture"] = stabilized.left_gesture
+                            left_payload["confidence"] = round(float(stabilized.left_confidence), 3)
+                        right_payload = _hand_payload(stabilized.raw.right_hand, "Right")
+                        if stabilized.right_gesture is not None:
+                            right_payload["gesture"] = stabilized.right_gesture
+                            right_payload["confidence"] = round(float(stabilized.right_confidence), 3)
+
+                        combined_raw = stabilized.raw.combined_gesture
+                        combined_name = stabilized.combined_gesture or "none"
+                        combined_detected = bool(
+                            combined_raw.detected or combined_name not in ("none", "unknown")
                         )
                         primary_gesture = (
                             combined_name
-                            if combined_name != "none"
+                            if combined_name not in ("none", "unknown")
                             else (
                                 left_payload["gesture"]
-                                if left_payload["gesture"] != "none"
+                                if left_payload["gesture"] not in ("none", "unknown")
                                 else right_payload["gesture"]
                             )
                         )
                         self._service.record_telemetry(
                             fps=fps,
                             latency_ms=latency_ms,
-                            hands_detected=stabilized.hands_detected,
+                            hands_detected=stabilized.raw.hands_detected,
                             current_gesture=primary_gesture,
                             left_hand=left_payload,
                             right_hand=right_payload,
                             combined_gesture={
-                                "name": stabilized.combined_gesture.name,
-                                "detected": stabilized.combined_gesture.detected,
-                                "confidence": round(
-                                    float(stabilized.combined_gesture.confidence), 3
-                                ),
+                                "name": combined_name,
+                                "detected": combined_detected,
+                                "confidence": round(float(stabilized.combined_confidence), 3),
                             },
                         )
 

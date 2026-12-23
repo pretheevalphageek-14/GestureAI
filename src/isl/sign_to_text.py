@@ -93,6 +93,21 @@ class SignToTextTranslator:
             self._tokens.append(" ")
             self._last_token_is_char_stream = False
 
+    def append_token(self, label: str, is_char: bool = True) -> None:
+        """Explicitly append a confirmed letter/number or word token to the buffer."""
+        clean = label.strip()
+        if not clean or clean in ("none", "unknown", "paused"):
+            return
+        if is_char:
+            if self._tokens and self._tokens[-1] != " " and self._last_token_is_char_stream:
+                self._tokens[-1] = self._tokens[-1] + clean
+            else:
+                self._tokens.append(clean)
+            self._last_token_is_char_stream = True
+        else:
+            self._tokens.append(clean)
+            self._last_token_is_char_stream = False
+
     def backspace(self) -> None:
         """Delete last character of a fingerspelled token, or remove last word token."""
         if not self._tokens:

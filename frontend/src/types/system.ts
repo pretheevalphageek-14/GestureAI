@@ -194,25 +194,46 @@ export interface ISLState {
   confidence: number;
   category: string | null;
   is_unknown: boolean;
+  detected_hand?: string;
   recognized_text: string;
   sentence_preview: string;
   confirmed_sentences: string[];
+  prediction_history?: {
+    label: string;
+    confidence: number;
+    hands_detected: number;
+    detected_hand: string;
+    timestamp: string;
+  }[];
+  supported_geometric_letters?: string[];
+  trained_models_loaded?: boolean;
   vocabulary: ISLVocabItem[];
 }
 
 export interface GestureOSMapping {
+  mapping_id: string;
   gesture: string;
   action: string;
   hand: string;
+  trigger_on?: string;
   cooldown_sec: number;
   enabled: boolean;
 }
 
 export interface GestureOSState {
   state: 'disabled' | 'active' | 'emergency_stopped' | string;
+  status_label?: 'DISABLED' | 'READY' | 'ACTIVE' | 'ERROR' | 'EMERGENCY_STOP' | string;
+  last_error?: string | null;
   cursor_control_enabled: boolean;
   registered_actions: string[];
+  capabilities?: Record<string, boolean>;
   mappings: GestureOSMapping[];
+  last_report?: {
+    cursor_pos: number[] | null;
+    drag_state: string;
+    actions_executed: { action: string; success: boolean; message: string }[];
+    latency_ms: number;
+  } | null;
   mouse_sensitivity: number;
   scroll_speed: number;
   pinch_threshold: number;

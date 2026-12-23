@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Callable, Deque, Dict, List, Optional
 
@@ -232,6 +232,14 @@ class GestureOSDispatcher:
     def list_mappings(self) -> List[GestureMapping]:
         """Return all configured gesture mappings."""
         return list(self._mappings.values())
+
+    def set_mapping_enabled(self, mapping_id: str, enabled: bool) -> bool:
+        """Enable or disable a configured gesture mapping by ID."""
+        cur = self._mappings.get(mapping_id)
+        if cur is None:
+            return False
+        self._mappings[mapping_id] = replace(cur, enabled=bool(enabled))
+        return True
 
     def process(
         self,

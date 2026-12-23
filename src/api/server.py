@@ -7,9 +7,9 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -24,6 +24,7 @@ from src.custom_gestures import (
 )
 from src.dashboard.app_state import CommandCenterService
 from src.gesture_os.os_core import GestureOSError
+from src.platform import BackupError, get_runtime_paths
 
 
 class ModeRequest(BaseModel):
@@ -134,6 +135,13 @@ class AutomationRuleRequest(BaseModel):
     requires_confirmation: bool = False
 
 
+class RestoreBackupRequest(BaseModel):
+    """Request body for restoring a validated backup archive."""
+
+    backup_path: str
+    confirm_overwrite: bool = False
+
+
 def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
     """Create and configure the FastAPI Command Center application."""
     svc = service or CommandCenterService()
@@ -149,6 +157,22 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next: Any) -> Any:
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error", "error_type": type(exc).__name__},
+        )
+
     app.state.service = svc
 
     @app.get("/api/health")
@@ -423,22 +447,38 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
     @app.post("/api/gesture-os/enable")
     def enable_gesture_os() -> Dict[str, Any]:
         try:
+            svc.os_last_error = None
             svc.gesture_os.safety.master_enable()
             svc.add_notification("success", "Gesture OS Enabled", "Desktop interaction is active.")
             return svc.get_gesture_os_state()
         except GestureOSError as exc:
+            svc.os_last_error = str(exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/gesture-os/disable")
     def disable_gesture_os() -> Dict[str, Any]:
+        svc.os_last_error = None
         svc.gesture_os.safety.master_disable()
         svc.add_notification("info", "Gesture OS Disabled", "Desktop interaction paused.")
         return svc.get_gesture_os_state()
 
     @app.post("/api/gesture-os/reset-estop")
     def reset_gesture_os_estop() -> Dict[str, Any]:
+        svc.os_last_error = None
         svc.gesture_os.dispatcher.reset_emergency_stop()
         svc.add_notification("info", "Emergency Stop Cleared", "Gesture OS returned to disabled state.")
+        return svc.get_gesture_os_state()
+
+    @app.post("/api/gesture-os/mappings/{mapping_id}/toggle")
+    def toggle_gesture_os_mapping(mapping_id: str) -> Dict[str, Any]:
+        if not svc.gesture_os.dispatcher.set_mapping_enabled(
+            mapping_id,
+            not next(
+                (m.enabled for m in svc.gesture_os.dispatcher.list_mappings() if m.mapping_id == mapping_id),
+                True,
+            ),
+        ):
+            raise HTTPException(status_code=404, detail="Mapping not found.")
         return svc.get_gesture_os_state()
 
     @app.post("/api/gesture-os/config")
@@ -570,6 +610,45 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Automation rule not found.")
         return {"status": "deleted", "rule_id": rule_id}
 
+    # --- Phase 8: System Capabilities, DB Health, Backup/Restore, Diagnostics & Updates ---
+
+    @app.get("/api/system/capabilities")
+    def system_capabilities(probe_cameras: bool = False) -> Dict[str, Any]:
+        return svc.get_system_capabilities(probe_cameras=probe_cameras)
+
+    @app.get("/api/system/db-health")
+    def system_db_health() -> Dict[str, Any]:
+        return svc.get_db_health()
+
+    @app.post("/api/system/backup")
+    def system_backup() -> Dict[str, Any]:
+        return svc.create_workspace_backup()
+
+    @app.post("/api/system/restore")
+    def system_restore(payload: RestoreBackupRequest) -> Dict[str, Any]:
+        try:
+            return svc.restore_workspace_backup(
+                payload.backup_path, confirm_overwrite=payload.confirm_overwrite
+            )
+        except BackupError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/system/diagnostics")
+    def system_diagnostics() -> Dict[str, Any]:
+        return svc.export_diagnostics()
+
+    @app.post("/api/system/update-check")
+    def system_update_check(manifest: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        sample_manifest = manifest or {
+            "version": svc.config.version,
+            "release_notes": "You are running the latest verified GestureAI release.",
+            "sha256": "",
+        }
+        try:
+            return svc.check_updates(sample_manifest)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.websocket("/ws/telemetry")
     async def telemetry_ws(websocket: WebSocket) -> None:
         await websocket.accept()
@@ -581,7 +660,7 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
         except WebSocketDisconnect:
             return
 
-    dist_dir = Path("frontend/dist")
+    dist_dir = get_runtime_paths().frontend_dist_dir
     if dist_dir.exists():
         app.mount("/", StaticFiles(directory=str(dist_dir), html=True), name="ui")
 

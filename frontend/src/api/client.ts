@@ -122,7 +122,16 @@ export const apiClient = {
     }),
   getISLState: () => request<ISLState>('/api/isl/state'),
   islAction: (
-    action: 'space' | 'backspace' | 'clear' | 'confirm_speak' | 'stop_speech' | 'toggle_auto_speak'
+    action:
+      | 'space'
+      | 'backspace'
+      | 'delete_last'
+      | 'confirm_letter'
+      | 'toggle_enabled'
+      | 'clear'
+      | 'confirm_speak'
+      | 'stop_speech'
+      | 'toggle_auto_speak'
   ) =>
     request<ISLState>('/api/isl/action', {
       method: 'POST',
@@ -133,6 +142,8 @@ export const apiClient = {
   disableGestureOS: () => request<GestureOSState>('/api/gesture-os/disable', { method: 'POST' }),
   resetGestureOSEStop: () =>
     request<GestureOSState>('/api/gesture-os/reset-estop', { method: 'POST' }),
+  toggleGestureOSMapping: (mappingId: string) =>
+    request<GestureOSState>(`/api/gesture-os/mappings/${mappingId}/toggle`, { method: 'POST' }),
   updateGestureOSConfig: (payload: {
     cursor_control_enabled?: boolean;
     mouse_sensitivity?: number;
@@ -195,4 +206,31 @@ export const apiClient = {
     request<{ status: string }>(`/api/intelligence/automation/rules/${ruleId}`, {
       method: 'DELETE',
     }),
+  getSystemCapabilities: () =>
+    request<{
+      os: string;
+      python_version: string;
+      cpu_count: number;
+      opencv_version: string;
+      windows_supported: boolean;
+      execution_mode: string;
+    }>('/api/system/capabilities'),
+  getDbHealth: () =>
+    request<{
+      studio: { healthy: boolean; schema_version: number; integrity: string };
+      isl: { healthy: boolean; schema_version: number; integrity: string };
+    }>('/api/system/db-health'),
+  createBackup: () =>
+    request<{ backup_path: string; file_count: number; size_bytes: number }>('/api/system/backup', {
+      method: 'POST',
+    }),
+  exportDiagnostics: () =>
+    request<{ diagnostic_path: string; size_bytes: number }>('/api/system/diagnostics', {
+      method: 'POST',
+    }),
+  checkUpdates: () =>
+    request<{ current_version: string; latest_version: string; update_available: boolean; release_notes: string }>(
+      '/api/system/update-check',
+      { method: 'POST' }
+    ),
 };

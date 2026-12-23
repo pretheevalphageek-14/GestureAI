@@ -4,12 +4,19 @@ import { useTheme } from '../../themes/ThemeContext';
 export const DynamicBackdrop: React.FC = () => {
   const { theme, reducedMotion, staticBackdrop } = useTheme();
 
-  if (staticBackdrop) {
+  if (staticBackdrop || theme.atmosphere === 'blackops') {
     return (
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 transition-colors duration-500"
-        style={{ background: theme.tokens.bgCanvas }}
+        style={{
+          background: theme.tokens.bgCanvas,
+          backgroundImage:
+            theme.atmosphere === 'blackops' && !staticBackdrop
+              ? 'linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)'
+              : undefined,
+          backgroundSize: theme.atmosphere === 'blackops' ? '40px 40px' : undefined,
+        }}
       />
     );
   }

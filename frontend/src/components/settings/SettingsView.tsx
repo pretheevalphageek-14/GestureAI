@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RotateCcw, Save, ShieldCheck } from 'lucide-react';
+import { Archive, Database, FileText, RefreshCw, RotateCcw, Save, ShieldCheck } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { AppSettings } from '../../types/system';
 import { Badge, Button, Card, ErrorBanner } from '../ui/Primitives';
@@ -13,6 +13,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshSystem }) =
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [sysNotice, setSysNotice] = useState<string | null>(null);
+  const [dbHealthy, setDbHealthy] = useState<boolean | null>(null);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -223,6 +225,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshSystem }) =
               <span className="text-emerald-300">100% Local · No Cloud Upload</span>
             </div>
           </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void apiClient
+                  .getDbHealth()
+                  .then((h) => {
+                    const ok = h.studio.healthy && h.isl.healthy;
+                    setDbHealthy(ok);
+                    setSysNotice(
+                      `SQLite Integrity: Studio=${h.studio.integrity} (v${h.studio.schema_version}), ISL=${h.isl.integrity} (v${h.isl.schema_version})`
+                    );
+                  })
+                  .catch((e) => setError(e instanceof Error ? e.message : 'DB check failed'))
+              }
+            >
+              <Database className="h-3.5 w-3.5" /> Check DB Integrity
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void apiClient
+                  .createBackup()
+                  .then((b) => setSysNotice(`Backup created: ${b.backup_path} (${b.file_count} files)`))
+                  .catch((e) => setError(e instanceof Error ? e.message : 'Backup failed'))
+              }
+            >
+              <Archive className="h-3.5 w-3.5" /> Create Backup (.zip)
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void apiClient
+                  .exportDiagnostics()
+                  .then((d) => setSysNotice(`Sanitized diagnostics saved: ${d.diagnostic_path}`))
+                  .catch((e) => setError(e instanceof Error ? e.message : 'Diagnostics export failed'))
+              }
+            >
+              <FileText className="h-3.5 w-3.5" /> Export Diagnostics
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void apiClient
+                  .checkUpdates()
+                  .then((u) =>
+                    setSysNotice(
+                      u.update_available
+                        ? `Update available: ${u.latest_version}`
+                        : `Up to date (${u.current_version})`
+                    )
+                  )
+                  .catch((e) => setError(e instanceof Error ? e.message : 'Update check failed'))
+              }
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Check Updates
+            </Button>
+            {dbHealthy !== null && (
+              <Badge tone={dbHealthy ? 'success' : 'danger'}>
+                {dbHealthy ? 'DB HEALTHY' : 'DB ISSUE'}
+              </Badge>
+            )}
+          </div>
+          {sysNotice && <p className="mt-2 font-mono text-[11px] text-sky-300">{sysNotice}</p>}
         </Card>
       </div>
     </div>

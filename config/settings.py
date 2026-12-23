@@ -142,7 +142,7 @@ class AppConfig:
     """Top-level application metadata and runtime settings."""
 
     app_name: str = "GestureAI"
-    version: str = "0.5.0-phase5"
+    version: str = "1.0.0"
     log_level: str = "INFO"
     camera: CameraConfig = field(default_factory=CameraConfig)
     hand_detection: HandDetectionConfig = field(default_factory=HandDetectionConfig)
@@ -154,6 +154,25 @@ class AppConfig:
     studio: StudioConfig = field(default_factory=StudioConfig)
     gesture_os: GestureOSConfig = field(default_factory=GestureOSConfig)
     isl: ISLConfig = field(default_factory=ISLConfig)
+
+
+def build_runtime_config() -> AppConfig:
+    """Build AppConfig with paths resolved for dev or packaged Windows installs."""
+    from src.platform.paths import get_runtime_paths
+
+    paths = get_runtime_paths()
+    return AppConfig(
+        studio=StudioConfig(
+            datasets_dir=str(paths.datasets_dir),
+            models_dir=str(paths.models_dir),
+            db_path=str(paths.studio_db_path),
+        ),
+        isl=ISLConfig(
+            datasets_dir=str(paths.isl_datasets_dir),
+            models_dir=str(paths.isl_models_dir),
+            db_path=str(paths.isl_db_path),
+        ),
+    )
 
 
 DEFAULT_CONFIG = AppConfig()

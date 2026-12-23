@@ -71,6 +71,27 @@ class GestureOSEngine:
 
         self.cursor_control_enabled: bool = True
         self._register_all_actions()
+        self.register_default_mappings()
+
+    def register_default_mappings(self) -> None:
+        """Register safe, non-destructive default gesture-to-OS mappings."""
+        if self.dispatcher.list_mappings():
+            return
+        self.dispatcher.add_mapping(
+            "peace_sign", "scroll", target="Right", trigger_on="held", cooldown_sec=0.03
+        )
+        self.dispatcher.add_mapping(
+            "thumbs_up", "volume_up", target="Right", trigger_on="started", cooldown_sec=0.45
+        )
+        self.dispatcher.add_mapping(
+            "thumbs_down", "volume_down", target="Right", trigger_on="started", cooldown_sec=0.45
+        )
+        self.dispatcher.add_mapping(
+            "rock_sign", "media_play_pause", target="Right", trigger_on="started", cooldown_sec=0.80
+        )
+        self.dispatcher.add_mapping(
+            "call_me", "media_next", target="Right", trigger_on="started", cooldown_sec=0.80
+        )
 
     def _register_all_actions(self) -> None:
         reg = self.dispatcher.registry

@@ -74,7 +74,16 @@ class PredictionSmoother:
 
     def __init__(self, config: Optional[SmoothingConfig] = None) -> None:
         """Initialize independent smoothing buffers for Left, Right, and Combined."""
-        self.config = config or SmoothingConfig()
+        resolved = SmoothingConfig() if config is None else config
+        if not isinstance(resolved, SmoothingConfig):
+            raise TypeError(
+                f"PredictionSmoother expects SmoothingConfig, got {type(resolved).__name__}."
+            )
+        if resolved.static_window_size <= 0 or resolved.combined_window_size <= 0:
+            raise ValueError("Smoothing window sizes must be positive integers.")
+        if resolved.static_confirm_count <= 0 or resolved.combined_confirm_count <= 0:
+            raise ValueError("Smoothing confirm counts must be positive integers.")
+        self.config = resolved
         self._targets: Dict[str, _TargetSmoothingState] = {
             "Left": _TargetSmoothingState(
                 window=deque(maxlen=self.config.static_window_size)

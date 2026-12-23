@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 import uuid
 from collections import deque
 from dataclasses import asdict, dataclass, replace
@@ -10,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional
 
-from config.settings import AppConfig, DEFAULT_CONFIG
+from config.settings import AppConfig, DEFAULT_CONFIG, build_runtime_config
 from src.custom_gestures import (
     CustomGestureManager,
     CustomModelTrainer,
@@ -30,7 +32,24 @@ from src.intelligence import (
     GestureAutomationEngine,
     benchmark_dict,
 )
-from src.isl import ISLTranslationPipeline, ISLTTSController, NullTTSBackend
+from src.isl import (
+    ISLTranslationPipeline,
+    ISLTTSController,
+    NullTTSBackend,
+    SINGLE_HAND_STATIC_LETTERS,
+    WindowsSAPIBackend,
+)
+from src.platform import (
+    UpdateChecker,
+    configure_production_logging,
+    create_backup_archive,
+    ensure_db_health,
+    export_diagnostic_bundle,
+    get_runtime_paths,
+    probe_system_capabilities,
+    restore_backup_archive,
+    validate_backup_archive,
+)
 
 
 @dataclass(frozen=True)
@@ -48,7 +67,11 @@ class CommandCenterService:
     """Coordinates real Phases 1-5 services for the Phase 6 Command Center API."""
 
     def __init__(self, config: Optional[AppConfig] = None) -> None:
-        self.config = config or DEFAULT_CONFIG
+        self.config = config or build_runtime_config()
+        self._runtime_paths = get_runtime_paths()
+        self._log_file = configure_production_logging(self._runtime_paths.logs_dir)
+        ensure_db_health(self.config.studio.db_path)
+        ensure_db_health(self.config.isl.db_path)
         self.gesture_manager = CustomGestureManager(db_path=self.config.studio.db_path)
         self.dataset_collector = DatasetCollector(
             datasets_dir=self.config.studio.datasets_dir,
@@ -61,8 +84,17 @@ class CommandCenterService:
         self.gesture_os = GestureOSEngine(config=self.config.gesture_os)
         self.isl_pipeline = ISLTranslationPipeline(
             config=self.config.isl,
-            tts=ISLTTSController(backend=NullTTSBackend()),
+            tts=ISLTTSController(
+                backend=WindowsSAPIBackend() if os.name == "nt" else NullTTSBackend()
+            ),
         )
+        self.isl_prediction_history: Deque[Dict[str, Any]] = deque(maxlen=25)
+        self.isl_last_detected_hand: str = "none"
+        self.isl_live_sign: str = "none"
+        self.isl_live_confidence: float = 0.0
+        self.isl_live_category: Optional[str] = None
+        self.last_os_report: Optional[Dict[str, Any]] = None
+        self.os_last_error: Optional[str] = None
 
         self.camera_status: str = "STOPPED"
         self.camera_error: Optional[str] = None
@@ -376,20 +408,76 @@ class CommandCenterService:
 
     # --- Module 6: ISL Workspace State & Actions ---
 
+    def record_isl_prediction(
+        self,
+        *,
+        label: str,
+        confidence: float,
+        hands_detected: int,
+        detected_hand: str,
+        category: Optional[str] = None,
+    ) -> None:
+        self.isl_last_detected_hand = detected_hand
+        if hands_detected == 0:
+            self.isl_live_sign = "none"
+            self.isl_live_confidence = 0.0
+            self.isl_live_category = None
+            return
+        if label in ("none", "unknown", "paused"):
+            return
+        self.isl_live_sign = label
+        self.isl_live_confidence = round(float(confidence), 3)
+        self.isl_live_category = category
+        entry = {
+            "label": label,
+            "confidence": round(float(confidence), 3),
+            "hands_detected": hands_detected,
+            "detected_hand": detected_hand,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        if (
+            not self.isl_prediction_history
+            or self.isl_prediction_history[0]["label"] != label
+        ):
+            self.isl_prediction_history.appendleft(entry)
+
     def get_isl_state(self) -> Dict[str, Any]:
         s_state = self.isl_pipeline.sentence_builder.get_state()
         last = self.isl_pipeline.last_result
         signs = self.isl_pipeline.engine.registry.list_signs()
+        trained_loaded = (
+            self.isl_pipeline.alphabet._dual_static_bundle is not None
+            or self.isl_pipeline.alphabet._single_static_bundle is not None
+        )
+        live_sign = (
+            self.isl_live_sign
+            if self.isl_live_sign != "none"
+            else (last.label if last else "none")
+        )
+        live_conf = (
+            self.isl_live_confidence
+            if self.isl_live_sign != "none"
+            else (round(float(last.confidence), 3) if last else 0.0)
+        )
+        live_cat = (
+            self.isl_live_category
+            if self.isl_live_sign != "none"
+            else (last.category.value if (last and last.category) else None)
+        )
         return {
             "enabled": self.isl_pipeline.enabled,
             "auto_speak": self.isl_pipeline.auto_speak_on_confirm,
-            "current_sign": last.label if last else "none",
-            "confidence": round(float(last.confidence), 3) if last else 0.0,
-            "category": last.category.value if (last and last.category) else None,
-            "is_unknown": last.is_unknown if last else True,
+            "current_sign": live_sign,
+            "confidence": live_conf,
+            "category": live_cat,
+            "is_unknown": live_sign in ("none", "unknown", "paused"),
+            "detected_hand": self.isl_last_detected_hand,
             "recognized_text": self.isl_pipeline.translator.get_text(),
             "sentence_preview": s_state.preview,
             "confirmed_sentences": list(s_state.confirmed_sentences),
+            "prediction_history": list(self.isl_prediction_history),
+            "supported_geometric_letters": list(SINGLE_HAND_STATIC_LETTERS),
+            "trained_models_loaded": trained_loaded,
             "vocabulary": [
                 {
                     "label": s.label,
@@ -404,10 +492,20 @@ class CommandCenterService:
     def perform_isl_action(self, action: str) -> Dict[str, Any]:
         if action == "space":
             self.isl_pipeline.translator.insert_space()
-        elif action == "backspace":
+        elif action in ("backspace", "delete_last"):
             self.isl_pipeline.translator.backspace()
         elif action == "clear":
             self.isl_pipeline.sentence_builder.clear_all()
+            self.isl_prediction_history.clear()
+        elif action == "confirm_letter":
+            last = self.isl_pipeline.last_result
+            if last and last.detected and not last.is_unknown:
+                from src.isl.isl_architecture import SignCategory
+
+                is_char = last.category in (SignCategory.ALPHABET, SignCategory.NUMBER)
+                self.isl_pipeline.translator.append_token(last.label, is_char=is_char)
+        elif action == "toggle_enabled":
+            self.isl_pipeline.enabled = not self.isl_pipeline.enabled
         elif action == "confirm_speak":
             spoken = self.isl_pipeline.confirm_and_speak()
             if spoken:
@@ -424,20 +522,48 @@ class CommandCenterService:
 
     def get_gesture_os_state(self) -> Dict[str, Any]:
         mappings = self.gesture_os.dispatcher.list_mappings()
+        raw_state = self.gesture_os.dispatcher.state.value
+        if self.os_last_error:
+            status_label = "ERROR"
+        elif raw_state == "emergency_stopped":
+            status_label = "EMERGENCY_STOP"
+        elif raw_state == "active":
+            status_label = "ACTIVE"
+        elif self.camera_status == "RUNNING":
+            status_label = "READY"
+        else:
+            status_label = "DISABLED"
+
+        is_win = sys.platform == "win32"
         return {
-            "state": self.gesture_os.dispatcher.state.value,
+            "state": raw_state,
+            "status_label": status_label,
+            "last_error": self.os_last_error,
             "cursor_control_enabled": self.gesture_os.cursor_control_enabled,
             "registered_actions": sorted(self.gesture_os.dispatcher.registry.list_actions()),
+            "capabilities": {
+                "virtual_mouse": is_win,
+                "click_and_drag": is_win,
+                "scrolling": is_win,
+                "volume": is_win,
+                "brightness": is_win,
+                "media": is_win,
+                "keyboard": is_win,
+                "window_control": is_win,
+            },
             "mappings": [
                 {
-                    "gesture": m.gesture,
-                    "action": m.action,
-                    "hand": m.hand,
+                    "mapping_id": m.mapping_id,
+                    "gesture": m.gesture_name,
+                    "action": m.action_name,
+                    "hand": m.target,
+                    "trigger_on": m.trigger_on,
                     "cooldown_sec": m.cooldown_sec,
                     "enabled": m.enabled,
                 }
                 for m in mappings
             ],
+            "last_report": self.last_os_report,
             "mouse_sensitivity": round(float(self.gesture_os.mouse.config.sensitivity), 2),
             "scroll_speed": round(float(self.gesture_os.scroll.config.scroll_speed), 2),
             "pinch_threshold": round(float(self.gesture_os.click.config.pinch_threshold), 3),
@@ -672,3 +798,44 @@ class CommandCenterService:
             f"Avg {self.last_benchmark['avg_latency_ms']} ms/frame (~{self.last_benchmark['estimated_throughput_fps']} FPS).",
         )
         return self.last_benchmark
+
+    # --- Phase 8: System Health, Backup/Restore, Diagnostics & Updates ---
+
+    def get_system_capabilities(self, probe_cameras: bool = False) -> Dict[str, Any]:
+        return probe_system_capabilities(probe_cameras=probe_cameras)
+
+    def get_db_health(self) -> Dict[str, Any]:
+        return {
+            "studio": ensure_db_health(self.config.studio.db_path),
+            "isl": ensure_db_health(self.config.isl.db_path),
+        }
+
+    def create_workspace_backup(self) -> Dict[str, Any]:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        data_root = Path(self.config.studio.db_path).resolve().parents[1]
+        out_zip = self._runtime_paths.backups_dir / f"gestureai_backup_{stamp}.zip"
+        res = create_backup_archive(out_zip, data_root=data_root, app_version=self.config.version)
+        self.add_notification("success", "Backup Created", f"Saved {res['file_count']} file(s) to {out_zip.name}.")
+        return res
+
+    def validate_workspace_backup(self, backup_path: str) -> Dict[str, Any]:
+        return validate_backup_archive(backup_path)
+
+    def restore_workspace_backup(self, backup_path: str, confirm_overwrite: bool) -> Dict[str, Any]:
+        data_root = Path(self.config.studio.db_path).resolve().parents[1]
+        res = restore_backup_archive(
+            backup_path, target_data_root=data_root, confirm_overwrite=confirm_overwrite
+        )
+        self.add_notification("warning", "Backup Restored", f"Restored {res['restored_files']} file(s).")
+        return res
+
+    def export_diagnostics(self) -> Dict[str, Any]:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        out_zip = self._runtime_paths.backups_dir / f"gestureai_diagnostics_{stamp}.zip"
+        res = export_diagnostic_bundle(out_zip, self, log_file=self._log_file)
+        self.add_notification("info", "Diagnostics Exported", f"Sanitized report saved to {out_zip.name}.")
+        return res
+
+    def check_updates(self, manifest_data: Dict[str, Any]) -> Dict[str, Any]:
+        checker = UpdateChecker(self.config.version)
+        return checker.check_manifest(manifest_data)

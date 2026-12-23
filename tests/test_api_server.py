@@ -105,6 +105,60 @@ class TestCommandCenterAPI(unittest.TestCase):
             self.assertEqual(r_stop.status_code, 200)
             self.assertEqual(r_stop.json()["camera_status"], "STOPPED")
 
+    def test_live_runner_loop_processes_frames_without_config_error(self) -> None:
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = AppConfig(
+                studio=StudioConfig(str(root / "ds"), str(root / "models"), str(root / "studio.db")),
+                isl=ISLConfig(
+                    datasets_dir=str(root / "isl_ds"),
+                    models_dir=str(root / "isl_models"),
+                    db_path=str(root / "isl.db"),
+                ),
+            )
+            svc = CommandCenterService(cfg)
+            dummy_frame = np.zeros((240, 320, 3), dtype=np.uint8)
+
+            class _FakeCam:
+                def __init__(self, *args, **kwargs):
+                    self.calls = 0
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read_frame(self):
+                    self.calls += 1
+                    if self.calls > 2:
+                        svc.live_runner._stop_event.set()
+                    return dummy_frame
+
+            class _FakeDet:
+                def __init__(self, *args, **kwargs):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def detect(self, frame):
+                    return []
+
+            with (
+                patch("src.dashboard.live_runner.Camera", _FakeCam),
+                patch("src.dashboard.live_runner.HandDetector", _FakeDet),
+            ):
+                svc.live_runner._run_loop()
+
+            self.assertIsNone(svc.camera_error)
+            self.assertIsNotNone(svc.live_runner.get_latest_jpeg())
+
     def test_studio_crud_samples_and_recording_guard(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -281,13 +335,19 @@ class TestCommandCenterAPI(unittest.TestCase):
             r_isl = client.get("/api/isl/state")
             self.assertEqual(r_isl.status_code, 200)
             self.assertGreater(len(r_isl.json()["vocabulary"]), 0)
+            self.assertIn("C", r_isl.json()["supported_geometric_letters"])
             self.assertEqual(client.post("/api/isl/action", json={"action": "toggle_auto_speak"}).status_code, 200)
             self.assertEqual(client.post("/api/isl/action", json={"action": "clear"}).status_code, 200)
 
-            # Gesture OS explicit enable, config, disable, e-stop reset
+            # Gesture OS explicit enable, config, mapping toggle, disable, e-stop reset
             r_os = client.get("/api/gesture-os/state")
             self.assertEqual(r_os.json()["state"], "disabled")
-            self.assertEqual(client.post("/api/gesture-os/enable").json()["state"], "active")
+            self.assertGreaterEqual(len(r_os.json()["mappings"]), 5)
+            first_map_id = r_os.json()["mappings"][0]["mapping_id"]
+            r_tog = client.post(f"/api/gesture-os/mappings/{first_map_id}/toggle")
+            self.assertEqual(r_tog.status_code, 200)
+            self.assertFalse(r_tog.json()["mappings"][0]["enabled"])
+            self.assertEqual(client.post("/api/gesture-os/enable").json()["status_label"], "ACTIVE")
             r_cfg = client.post("/api/gesture-os/config", json={"mouse_sensitivity": 1.8})
             self.assertEqual(r_cfg.json()["mouse_sensitivity"], 1.8)
             self.assertEqual(client.post("/api/gesture-os/disable").json()["state"], "disabled")

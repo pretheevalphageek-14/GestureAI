@@ -1,4 +1,4 @@
-export type ThemeId = 'obsidian' | 'snowline' | 'mazea' | 'pinea';
+export type ThemeId = 'blackops' | 'obsidian' | 'snowline' | 'mazea' | 'pinea';
 
 export interface ThemeTokens {
   bgCanvas: string;
@@ -21,12 +21,36 @@ export interface ThemeDefinition {
   name: string;
   subtitle: string;
   description: string;
-  atmosphere: 'arctic' | 'forest' | 'monochrome' | 'obsidian';
+  atmosphere: 'blackops' | 'arctic' | 'forest' | 'monochrome' | 'obsidian';
   previewGradient: string;
   tokens: ThemeTokens;
 }
 
 export const THEME_REGISTRY: Record<ThemeId, ThemeDefinition> = {
+  blackops: {
+    id: 'blackops',
+    name: 'Black Ops',
+    subtitle: 'Monochrome Intelligence',
+    description:
+      'Pure black, dark graphite panels, crisp white/grey borders, and high-density technical telemetry.',
+    atmosphere: 'blackops',
+    previewGradient: 'linear-gradient(135deg, #000000 0%, #121212 65%, #ffffff 155%)',
+    tokens: {
+      bgCanvas: '#000000',
+      bgSurface: '#0b0b0b',
+      bgGlass: 'rgba(13, 13, 13, 0.92)',
+      bgSidebar: 'rgba(6, 6, 6, 0.96)',
+      bgHeader: 'rgba(8, 8, 8, 0.94)',
+      borderSubtle: 'rgba(255, 255, 255, 0.16)',
+      textPrimary: '#ffffff',
+      textSecondary: '#8e8e93',
+      accentPrimary: '#ffffff',
+      accentSecondary: '#a3a3a3',
+      chartPrimary: '#ffffff',
+      chartSecondary: '#a3a3a3',
+      chartTertiary: '#52525b',
+    },
+  },
   obsidian: {
     id: 'obsidian',
     name: 'Obsidian Core',

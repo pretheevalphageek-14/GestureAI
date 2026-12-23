@@ -26,7 +26,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // ignore storage errors
     }
-    return 'snowline';
+    return 'blackops';
   });
 
   const [customAccent, setCustomAccent] = useState<string | null>(() => {
@@ -60,6 +60,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     const root = document.documentElement.style;
+    document.documentElement.setAttribute('data-theme', themeId);
     const t = theme.tokens;
     const accent = customAccent || t.accentPrimary;
 
@@ -88,7 +89,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [theme, themeId, customAccent, reducedMotion, staticBackdrop]);
 
   const resetTheme = () => {
-    setThemeId('snowline');
+    setThemeId('blackops');
     setCustomAccent(null);
     setReducedMotion(false);
     setStaticBackdrop(false);

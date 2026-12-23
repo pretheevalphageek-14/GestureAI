@@ -22,3 +22,22 @@ body,
   backdrop-filter: blur(14px);
   border: 1px solid var(--border-subtle);
 }
+
+html[data-theme='blackops'] .glass-panel {
+  border-radius: 2px !important;
+  background: var(--bg-glass);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme='blackops'] button,
+html[data-theme='blackops'] input,
+html[data-theme='blackops'] select,
+html[data-theme='blackops'] textarea {
+  border-radius: 2px !important;
+}
+
+html[data-theme='blackops'] aside,
+html[data-theme='blackops'] header {
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
