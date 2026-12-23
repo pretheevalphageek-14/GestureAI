@@ -39,6 +39,17 @@ export const AnalyticsView: React.FC = () => {
         data.performance_history.length
       : 0;
 
+  // Theme-adaptive SVG polyline points for FPS & Latency
+  const hist = data.performance_history;
+  const maxHistFps = Math.max(30, ...hist.map((h) => h.fps));
+  const fpsPoints = hist
+    .map((h, i) => {
+      const x = hist.length > 1 ? (i / (hist.length - 1)) * 300 : 150;
+      const y = 76 - Math.min(70, (h.fps / maxHistFps) * 68);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -67,6 +78,43 @@ export const AnalyticsView: React.FC = () => {
           icon={<AlertTriangle className="h-5 w-5" />}
         />
       </div>
+
+      {/* Theme-Adaptive Telemetry Trend Chart */}
+      <Card>
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-100">
+              Live FPS &amp; Telemetry Trend
+            </h2>
+            <p className="text-xs text-slate-400">
+              Adapts automatically to the active SnowLine / Mazea / Pinea / Obsidian palette
+            </p>
+          </div>
+          <Badge tone="info">{hist.length} samples</Badge>
+        </div>
+
+        {hist.length === 0 ? (
+          <div className="mt-3">
+            <EmptyState
+              title="No telemetry samples yet"
+              description="Start Live Recognition to plot genuine FPS and latency curves."
+            />
+          </div>
+        ) : (
+          <div className="mt-4 rounded-lg border border-[var(--border-subtle)] bg-black/25 p-3">
+            <svg viewBox="0 0 300 80" className="h-28 w-full">
+              <polyline
+                fill="none"
+                stroke="var(--chart-primary)"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={fpsPoints}
+              />
+            </svg>
+          </div>
+        )}
+      </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <Card className="lg:col-span-6">
@@ -99,8 +147,11 @@ export const AnalyticsView: React.FC = () => {
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                     <div
-                      className="h-full rounded-full bg-sky-400"
-                      style={{ width: `${(count / maxCount) * 100}%` }}
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${(count / maxCount) * 100}%`,
+                        background: 'var(--chart-primary)',
+                      }}
                     />
                   </div>
                 </div>
@@ -111,7 +162,7 @@ export const AnalyticsView: React.FC = () => {
 
         <Card className="lg:col-span-6">
           <div className="flex items-center gap-2">
-            <Cpu className="h-4 w-4 text-sky-400" />
+            <Cpu className="h-4 w-4 text-[var(--chart-secondary)]" />
             <h2 className="text-sm font-semibold text-slate-100">Model Performance Summary</h2>
           </div>
           <p className="mt-0.5 text-xs text-slate-400">Genuine evaluation metrics from ModelRegistry</p>
@@ -138,7 +189,7 @@ export const AnalyticsView: React.FC = () => {
                     <Badge tone={m.is_active ? 'success' : 'neutral'}>
                       {m.is_active ? 'ACTIVE' : 'SAVED'}
                     </Badge>
-                    <span className="text-sky-300">
+                    <span style={{ color: 'var(--chart-primary)' }}>
                       {m.eval_accuracy != null
                         ? `${(m.eval_accuracy * 100).toFixed(1)}% eval`
                         : m.train_accuracy != null

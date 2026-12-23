@@ -25,6 +25,11 @@ from src.custom_gestures import (
 )
 from src.dashboard.live_runner import LiveVisionRunner
 from src.gesture_os import GestureOSEngine
+from src.intelligence import (
+    AdaptiveLearningEngine,
+    GestureAutomationEngine,
+    benchmark_dict,
+)
 from src.isl import ISLTranslationPipeline, ISLTTSController, NullTTSBackend
 
 
@@ -110,6 +115,31 @@ class CommandCenterService:
         self._profiles: List[Dict[str, Any]] = []
         self._active_profile_id: str = "prof_default"
         self._load_profiles()
+
+        self.adaptive_learning = AdaptiveLearningEngine(
+            storage_path=str(Path(self.config.studio.db_path).parent / "adaptive_learning.json")
+        )
+        self.automation = GestureAutomationEngine()
+        self.automation.register_callback(
+            "notify", lambda msg: self.add_notification("info", "Automation Triggered", msg or "Workflow executed")
+        )
+        self.automation.register_callback(
+            "switch_mode", lambda m: self.set_active_mode(m) if m in self.VALID_MODES else None
+        )
+        self.automation.register_callback(
+            "isl_confirm_speak", lambda _: self.isl_pipeline.confirm_and_speak()
+        )
+        self.automation.register_callback(
+            "gesture_os_disable", lambda _: self.gesture_os.safety.master_disable()
+        )
+        self.last_benchmark: Optional[Dict[str, Any]] = None
+        self.two_hand_insight: Dict[str, Any] = {
+            "both_present": False,
+            "relative_layout": "single_or_none",
+            "motion_relation": "none",
+            "contextual_shortcut": None,
+        }
+        self.last_conflicts: List[Dict[str, Any]] = []
         self.add_notification(
             "info",
             "Command Center Ready",
@@ -611,3 +641,34 @@ class CommandCenterService:
         self.isl_pipeline.auto_speak_on_confirm = True
         self.add_notification("info", "Settings Reset", "Restored default configuration.")
         return self.get_settings()
+
+    # --- Phase 7 Part A: Intelligence, Adaptive Learning, Benchmark & Automation ---
+
+    def get_intelligence_state(self) -> Dict[str, Any]:
+        adapt = self.adaptive_learning.get_profile_state(self._active_profile_id)
+        return {
+            "active_profile_id": self._active_profile_id,
+            "adaptive_learning": {
+                "opt_in_enabled": adapt.opt_in_enabled,
+                "preferred_gestures": adapt.preferred_gestures,
+                "threshold_offsets": adapt.threshold_offsets,
+                "correction_count": adapt.correction_count,
+                "history": adapt.history[-10:],
+            },
+            "two_hand_insight": dict(self.two_hand_insight),
+            "recent_conflicts": list(self.last_conflicts),
+            "automation": {
+                "rules": self.automation.list_rules(),
+                "history": self.automation.list_history()[:15],
+            },
+            "last_benchmark": self.last_benchmark,
+        }
+
+    def run_benchmark(self, iterations: int = 80) -> Dict[str, Any]:
+        self.last_benchmark = benchmark_dict(iterations=iterations)
+        self.add_notification(
+            "info",
+            "AI Benchmark Complete",
+            f"Avg {self.last_benchmark['avg_latency_ms']} ms/frame (~{self.last_benchmark['estimated_throughput_fps']} FPS).",
+        )
+        return self.last_benchmark

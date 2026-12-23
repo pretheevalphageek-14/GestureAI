@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Plus, Trash2, User } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import { useTheme } from '../../themes/ThemeContext';
+import { THEME_LIST, THEME_REGISTRY, type ThemeId } from '../../themes/themeRegistry';
 import type { UserProfileItem } from '../../types/system';
 import { Badge, Button, Card, ErrorBanner } from '../ui/Primitives';
 
@@ -9,6 +11,7 @@ interface ProfilesViewProps {
 }
 
 export const ProfilesView: React.FC<ProfilesViewProps> = ({ onRefreshSystem }) => {
+  const { setThemeId } = useTheme();
   const [profiles, setProfiles] = useState<UserProfileItem[]>([]);
   const [activeId, setActiveId] = useState<string>('prof_default');
   const [error, setError] = useState<string | null>(null);
@@ -18,6 +21,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({ onRefreshSystem }) =
   const [sensitivity, setSensitivity] = useState(1.2);
   const [threshold, setThreshold] = useState(0.7);
   const [cameraIndex, setCameraIndex] = useState(0);
+  const [profileTheme, setProfileTheme] = useState<ThemeId>('snowline');
 
   const loadProfiles = useCallback(async () => {
     try {
@@ -43,7 +47,7 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({ onRefreshSystem }) =
         preferred_hand: preferredHand,
         cursor_sensitivity: sensitivity,
         recognition_threshold: threshold,
-        theme: 'dark',
+        theme: profileTheme,
         camera_index: cameraIndex,
       });
       setName('');
@@ -57,7 +61,10 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({ onRefreshSystem }) =
   const handleActivate = async (profileId: string) => {
     setError(null);
     try {
-      await apiClient.activateProfile(profileId);
+      const activated = await apiClient.activateProfile(profileId);
+      if (activated.theme && activated.theme in THEME_REGISTRY) {
+        setThemeId(activated.theme as ThemeId);
+      }
       await loadProfiles();
       await onRefreshSystem();
     } catch (err) {
@@ -173,15 +180,30 @@ export const ProfilesView: React.FC<ProfilesViewProps> = ({ onRefreshSystem }) =
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-slate-400">Camera Index</label>
-              <input
-                type="number"
-                min={0}
-                value={cameraIndex}
-                onChange={(e) => setCameraIndex(Number(e.target.value))}
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-slate-950 px-2.5 py-2 font-mono-num text-slate-100"
-              />
+              <label className="mb-1 block text-slate-400">Profile Theme</label>
+              <select
+                value={profileTheme}
+                onChange={(e) => setProfileTheme(e.target.value as ThemeId)}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-slate-950 px-2.5 py-2 text-slate-100"
+              >
+                {THEME_LIST.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
             </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-slate-400">Camera Index</label>
+            <input
+              type="number"
+              min={0}
+              value={cameraIndex}
+              onChange={(e) => setCameraIndex(Number(e.target.value))}
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-slate-950 px-2.5 py-2 font-mono-num text-slate-100"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">

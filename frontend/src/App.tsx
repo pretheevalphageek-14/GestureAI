@@ -3,7 +3,9 @@ import { apiClient } from './api/client';
 import { AnalyticsView } from './components/analytics/AnalyticsView';
 import { OverviewDashboard } from './components/dashboard/OverviewDashboard';
 import { GestureOSView } from './components/gesture-os/GestureOSView';
+import { IntelligenceView } from './components/intelligence/IntelligenceView';
 import { ISLWorkspaceView } from './components/isl/ISLWorkspaceView';
+import { DynamicBackdrop } from './components/layout/DynamicBackdrop';
 import { Header } from './components/layout/Header';
 import { NotificationsDrawer } from './components/layout/NotificationsDrawer';
 import { Sidebar } from './components/layout/Sidebar';
@@ -22,6 +24,7 @@ const ROUTE_TITLES: Record<NavRoute, string> = {
   models: 'Models & Training',
   isl: 'ISL Sign Language Translator',
   'gesture-os': 'Gesture OS Control Center',
+  intelligence: 'AI Intelligence & Automation',
   analytics: 'Analytics & Performance',
   profiles: 'User Profiles',
   settings: 'Settings & Configuration',
@@ -99,7 +102,9 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="relative flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <DynamicBackdrop />
+      <div className="relative z-10 flex h-full w-full overflow-hidden">
       <Sidebar
         activeRoute={route}
         onSelect={setRoute}
@@ -139,6 +144,8 @@ export function App() {
             <ISLWorkspaceView status={status} onRefreshSystem={refresh} />
           ) : route === 'gesture-os' ? (
             <GestureOSView onRefreshSystem={refresh} />
+          ) : route === 'intelligence' ? (
+            <IntelligenceView onRefreshSystem={refresh} />
           ) : route === 'analytics' ? (
             <AnalyticsView />
           ) : route === 'profiles' ? (
@@ -155,6 +162,7 @@ export function App() {
         onClose={() => setDrawerOpen(false)}
         onClear={handleClearNotifications}
       />
+      </div>
     </div>
   );
 }

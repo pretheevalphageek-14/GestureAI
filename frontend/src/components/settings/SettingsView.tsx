@@ -3,6 +3,7 @@ import { RotateCcw, Save, ShieldCheck } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { AppSettings } from '../../types/system';
 import { Badge, Button, Card, ErrorBanner } from '../ui/Primitives';
+import { ThemeCustomizerCard } from './ThemeCustomizerCard';
 
 interface SettingsViewProps {
   onRefreshSystem: () => Promise<void>;
@@ -73,6 +74,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshSystem }) =
           </Button>
         </div>
       </div>
+
+      <ThemeCustomizerCard />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>

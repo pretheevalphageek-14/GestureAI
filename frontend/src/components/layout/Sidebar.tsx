@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   Activity,
   BarChart3,
+  Brain,
   Cpu,
   Hand,
   Languages,
@@ -28,6 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'models', label: 'Models & Training', icon: <Cpu className="h-4 w-4" /> },
   { id: 'isl', label: 'ISL Translator', icon: <Languages className="h-4 w-4" /> },
   { id: 'gesture-os', label: 'Gesture OS', icon: <Monitor className="h-4 w-4" /> },
+  { id: 'intelligence', label: 'AI Intelligence', icon: <Brain className="h-4 w-4" /> },
   { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="h-4 w-4" /> },
   { id: 'profiles', label: 'Profiles', icon: <UserCircle className="h-4 w-4" /> },
   { id: 'settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
@@ -46,7 +48,8 @@ export function Sidebar({
 }) {
   return (
     <aside
-      className={`flex h-full flex-col border-r border-white/10 bg-[#0d111a] transition-all duration-200 ${
+      style={{ background: 'var(--bg-sidebar)' }}
+      className={`flex h-full flex-col border-r border-[var(--border-subtle)] backdrop-blur-xl transition-all duration-200 ${
         collapsed ? 'w-16' : 'w-60'
       }`}
     >

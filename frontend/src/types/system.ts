@@ -5,6 +5,7 @@ export type NavRoute =
   | 'models'
   | 'isl'
   | 'gesture-os'
+  | 'intelligence'
   | 'analytics'
   | 'profiles'
   | 'settings';
@@ -262,4 +263,52 @@ export interface AppSettings {
     db_path: string;
     local_processing_only: boolean;
   };
+}
+
+export interface IntelligenceState {
+  active_profile_id: string;
+  adaptive_learning: {
+    opt_in_enabled: boolean;
+    preferred_gestures: string[];
+    threshold_offsets: Record<string, number>;
+    correction_count: number;
+    history: { timestamp: string; predicted: string; corrected: string }[];
+  };
+  two_hand_insight: {
+    both_present: boolean;
+    inter_hand_distance?: number | null;
+    relative_layout: string;
+    motion_relation: string;
+    contextual_shortcut: string | null;
+  };
+  recent_conflicts: {
+    target: string;
+    candidates: string[];
+    winner: string;
+    reason: string;
+  }[];
+  automation: {
+    rules: {
+      rule_id: string;
+      name: string;
+      sequence: string[];
+      action_type: string;
+      action_param: string;
+      enabled: boolean;
+    }[];
+    history: {
+      event_id: string;
+      rule_name: string;
+      action_type: string;
+      status: string;
+      detail: string;
+    }[];
+  };
+  last_benchmark: {
+    iterations: number;
+    total_ms: number;
+    avg_latency_ms: number;
+    estimated_throughput_fps: number;
+    normalization_avg_us: number;
+  } | null;
 }

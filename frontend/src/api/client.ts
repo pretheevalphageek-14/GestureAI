@@ -7,6 +7,7 @@ import type {
   GestureCategoryId,
   GestureOSState,
   ISLState,
+  IntelligenceState,
   ModelRecordItem,
   NotificationItem,
   RecognitionMode,
@@ -160,4 +161,38 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
   resetSettings: () => request<AppSettings>('/api/settings/reset', { method: 'POST' }),
+  getIntelligenceState: () => request<IntelligenceState>('/api/intelligence/state'),
+  setAdaptiveOptIn: (enabled: boolean) =>
+    request<IntelligenceState>('/api/intelligence/adaptive/opt-in', {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    }),
+  submitAdaptiveFeedback: (payload: {
+    predicted_gesture: string;
+    corrected_gesture: string;
+    consent_confirmed: boolean;
+  }) =>
+    request<IntelligenceState>('/api/intelligence/adaptive/feedback', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  runBenchmark: (iterations = 80) =>
+    request<NonNullable<IntelligenceState['last_benchmark']>>(
+      `/api/intelligence/benchmark?iterations=${iterations}`,
+      { method: 'POST' }
+    ),
+  addAutomationRule: (payload: {
+    name: string;
+    sequence: string[];
+    action_type: string;
+    action_param: string;
+  }) =>
+    request<{ rule_id: string }>('/api/intelligence/automation/rules', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAutomationRule: (ruleId: string) =>
+    request<{ status: string }>(`/api/intelligence/automation/rules/${ruleId}`, {
+      method: 'DELETE',
+    }),
 };

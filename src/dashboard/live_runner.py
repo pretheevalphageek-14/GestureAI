@@ -19,6 +19,11 @@ from src.custom_gestures import (
     RecordingConfig,
     RecordingStatus,
 )
+from src.intelligence import (
+    GestureIntelligenceEngine,
+    OptimizedPredictionEngine,
+    TwoHandIntelligenceEngine,
+)
 from src.recognition import PredictionSmoother, UnifiedGestureClassifier
 from src.tracking import LandmarkTracker
 from src.utils import FPSCounter
@@ -203,6 +208,9 @@ class LiveVisionRunner:
         fps_counter = FPSCounter()
         custom_recognizer = CustomGestureRecognizer(self._service.model_registry)
         custom_recognizer.refresh_active_models()
+        intelligence = GestureIntelligenceEngine()
+        optimizer = OptimizedPredictionEngine()
+        two_hand_intel = TwoHandIntelligenceEngine()
         action_manager = ActionManager(db_path=cfg.studio.db_path)
 
         try:
@@ -291,10 +299,44 @@ class LiveVisionRunner:
                         merged_output = custom_recognizer.merge_with_phase2(
                             raw_output, custom_frame
                         )
-                        stabilized = smoother.smooth(merged_output)
+                        intelligent = intelligence.enhance(
+                            merged_output, active_mode=self._service.active_mode
+                        )
+                        optimized_output = optimizer.optimize(intelligent.output)
+                        stabilized = smoother.smooth(optimized_output)
                         action_manager.process_output(stabilized)
                         if self._service.active_mode == "gesture_os":
                             self._service.gesture_os.process_frame(stabilized, tracked_frame)
+
+                        left_g = stabilized.left_hand.gesture if stabilized.left_hand else "none"
+                        right_g = stabilized.right_hand.gesture if stabilized.right_hand else "none"
+                        th_res = two_hand_intel.analyze(tracked_frame, left_g, right_g)
+                        self._service.two_hand_insight = {
+                            "both_present": th_res.both_present,
+                            "inter_hand_distance": th_res.inter_hand_distance,
+                            "relative_layout": th_res.relative_layout,
+                            "motion_relation": th_res.motion_relation,
+                            "contextual_shortcut": th_res.contextual_shortcut,
+                        }
+                        if intelligent.conflicts:
+                            self._service.last_conflicts = [
+                                {
+                                    "target": c.target,
+                                    "candidates": list(c.candidates),
+                                    "winner": c.winner,
+                                    "reason": c.reason,
+                                }
+                                for c in intelligent.conflicts
+                            ]
+                        primary_for_auto = (
+                            th_res.contextual_shortcut
+                            or (right_g if right_g not in ("none", "unknown") else left_g)
+                        )
+                        self._service.automation.process_gesture(
+                            primary_for_auto,
+                            timestamp=ts,
+                            active_mode=self._service.active_mode,
+                        )
 
                         annotated = visualizer.render(
                             frame,

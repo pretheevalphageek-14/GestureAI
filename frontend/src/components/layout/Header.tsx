@@ -1,4 +1,6 @@
-import { Bell, ShieldAlert } from 'lucide-react';
+import { Bell, Palette, ShieldAlert } from 'lucide-react';
+import { useTheme } from '../../themes/ThemeContext';
+import { THEME_LIST, type ThemeId } from '../../themes/themeRegistry';
 import type { SystemStatus } from '../../types/system';
 import { Badge, Button } from '../ui/Primitives';
 
@@ -15,12 +17,16 @@ export function Header({
   onEmergencyStop: () => void;
   onOpenNotifications?: () => void;
 }) {
+  const { themeId, setThemeId } = useTheme();
   const osState = status?.gesture_os.state ?? 'unknown';
   const osTone =
     osState === 'active' ? 'success' : osState === 'emergency_stopped' ? 'danger' : 'warning';
 
   return (
-    <header className="flex h-14 items-center justify-between border-b border-white/10 bg-[#0d111a]/80 px-6 backdrop-blur-md">
+    <header
+      style={{ background: 'var(--bg-header)' }}
+      className="flex h-14 items-center justify-between border-b border-[var(--border-subtle)] px-6 backdrop-blur-xl"
+    >
       <div className="flex items-center gap-3">
         <h1 className="text-base font-semibold text-slate-100">{title}</h1>
         {status && (
@@ -29,7 +35,23 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-3">
-        <Badge tone={status?.camera_status === 'CONNECTED' ? 'success' : 'neutral'}>
+        <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-black/25 px-2 py-1 text-xs">
+          <Palette className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+          <select
+            aria-label="Active theme"
+            value={themeId}
+            onChange={(e) => setThemeId(e.target.value as ThemeId)}
+            className="bg-transparent text-xs text-[var(--text-primary)] outline-none"
+          >
+            {THEME_LIST.map((t) => (
+              <option key={t.id} value={t.id} className="bg-slate-950 text-slate-100">
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <Badge tone={status?.camera_status === 'RUNNING' ? 'success' : 'neutral'}>
           Camera: {status?.camera_status ?? 'OFFLINE'}
         </Badge>
         <Badge tone={osTone}>OS: {osState.toUpperCase()}</Badge>

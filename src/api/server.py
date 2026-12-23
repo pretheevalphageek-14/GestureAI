@@ -109,6 +109,31 @@ class CreateProfileRequest(BaseModel):
     camera_index: int = 0
 
 
+class AdaptiveOptInRequest(BaseModel):
+    """Request body for toggling adaptive learning opt-in."""
+
+    enabled: bool
+
+
+class AdaptiveFeedbackRequest(BaseModel):
+    """Request body for submitting an explicit user correction."""
+
+    predicted_gesture: str
+    corrected_gesture: str
+    consent_confirmed: bool = False
+
+
+class AutomationRuleRequest(BaseModel):
+    """Request body for creating a safe multi-step gesture automation rule."""
+
+    name: str
+    sequence: List[str]
+    action_type: str
+    action_param: str = ""
+    required_mode: Optional[str] = None
+    requires_confirmation: bool = False
+
+
 def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
     """Create and configure the FastAPI Command Center application."""
     svc = service or CommandCenterService()
@@ -489,6 +514,61 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
     @app.post("/api/settings/reset")
     def reset_settings() -> Dict[str, Any]:
         return svc.reset_settings()
+
+    # --- Phase 7: Intelligence, Adaptive Learning, Benchmark & Automation ---
+
+    @app.get("/api/intelligence/state")
+    def get_intelligence_state() -> Dict[str, Any]:
+        return svc.get_intelligence_state()
+
+    @app.post("/api/intelligence/adaptive/opt-in")
+    def set_adaptive_opt_in(payload: AdaptiveOptInRequest) -> Dict[str, Any]:
+        svc.adaptive_learning.set_opt_in(svc._active_profile_id, payload.enabled)
+        return svc.get_intelligence_state()
+
+    @app.post("/api/intelligence/adaptive/feedback")
+    def submit_adaptive_feedback(payload: AdaptiveFeedbackRequest) -> Dict[str, Any]:
+        try:
+            svc.adaptive_learning.record_explicit_correction(
+                svc._active_profile_id,
+                payload.predicted_gesture,
+                payload.corrected_gesture,
+                consent_confirmed=payload.consent_confirmed,
+            )
+            return svc.get_intelligence_state()
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/intelligence/benchmark")
+    def run_ai_benchmark(iterations: int = 80) -> Dict[str, Any]:
+        try:
+            return svc.run_benchmark(iterations=iterations)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/intelligence/automation/rules", status_code=201)
+    def add_automation_rule(payload: AutomationRuleRequest) -> Dict[str, Any]:
+        try:
+            rule = svc.automation.add_rule(
+                name=payload.name,
+                sequence=payload.sequence,
+                action_type=payload.action_type,
+                action_param=payload.action_param,
+                required_mode=payload.required_mode,
+                requires_confirmation=payload.requires_confirmation,
+            )
+            svc.add_notification("success", "Automation Rule Added", f"Created '{rule.name}'.")
+            return asdict(rule)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/intelligence/automation/rules/{rule_id}")
+    def delete_automation_rule(rule_id: str) -> Dict[str, str]:
+        if not svc.automation.delete_rule(rule_id):
+            raise HTTPException(status_code=404, detail="Automation rule not found.")
+        return {"status": "deleted", "rule_id": rule_id}
 
     @app.websocket("/ws/telemetry")
     async def telemetry_ws(websocket: WebSocket) -> None:
