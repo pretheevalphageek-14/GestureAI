@@ -11,11 +11,35 @@ interface GestureOSViewProps {
 export const GestureOSView: React.FC<GestureOSViewProps> = ({ onRefreshSystem }) => {
   const [osState, setOsState] = useState<GestureOSState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [activeMode, setActiveMode] = useState<string>('virtual_mouse');
+  const [wheelConfig, setWheelConfig] = useState<{
+    sensitivity: number;
+    controlling_hand: string;
+    main_ring: Array<{ id: string; label: string; icon: string; action: string; color: string; enabled: boolean }>;
+  } | null>(null);
+  const [airDial, setAirDial] = useState<{ target: string; value: number; sensitivity: number } | null>(null);
+  const [autoLock, setAutoLock] = useState<{
+    enabled: boolean;
+    countdown_active: boolean;
+    countdown_remaining_sec: number;
+    inactivity_timeout_sec: number;
+    detector_available: boolean;
+  } | null>(null);
 
   const loadState = useCallback(async () => {
     try {
-      const data = await apiClient.getGestureOSState();
+      const [data, modeRes, wheelRes, dialRes, lockRes] = await Promise.all([
+        apiClient.getGestureOSState(),
+        apiClient.getInteractionModes(),
+        apiClient.getGestureWheel(),
+        apiClient.getAirDial(),
+        apiClient.getAutoLock(),
+      ]);
       setOsState(data);
+      setActiveMode(modeRes.active_mode);
+      setWheelConfig(wheelRes.config);
+      setAirDial(dialRes);
+      setAutoLock(lockRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load Gesture OS state');
     }
@@ -300,6 +324,181 @@ export const GestureOSView: React.FC<GestureOSViewProps> = ({ onRefreshSystem })
           </Card>
         </div>
       )}
+
+      {/* Phases 1-3 & 5: Interaction Modes, Wheel Editor, Air Dial, Air Drawing, Auto-Lock */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <Card className="lg:col-span-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                Single Active Interaction Mode
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Only one desktop mode runs at a time; switching cancels the previous mode safely.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => void apiClient.quickPauseAction(osState?.state === 'paused' ? 'resume' : 'pause').then(loadState)}
+                className="text-xs"
+              >
+                {osState?.state === 'paused' ? 'Resume OS' : 'Quick Pause'}
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-xs">
+            {[
+              ['virtual_mouse', 'Virtual Mouse'],
+              ['gesture_wheel', 'Gesture Wheel'],
+              ['air_drawing', 'Air Drawing'],
+              ['presentation', 'Presentation'],
+              ['air_dial', 'Air Dial'],
+              ['two_hand_zoom', 'Two-Hand Zoom'],
+            ].map(([key, label]) => (
+              <Button
+                key={key}
+                variant={activeMode === key ? 'primary' : 'secondary'}
+                onClick={() =>
+                  void apiClient
+                    .switchInteractionMode(key)
+                    .then((res) => setActiveMode(res.active_mode))
+                    .catch((e) => setError(e instanceof Error ? e.message : 'Mode switch failed'))
+                }
+                className="text-xs"
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+
+          {airDial && (
+            <div className="border-t border-[var(--border-subtle)] pt-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[var(--text-primary)]">Air Dial (Pinch + Rotate)</span>
+                <div className="flex gap-1.5">
+                  <Button
+                    variant={airDial.target === 'volume' ? 'primary' : 'secondary'}
+                    onClick={() => void apiClient.configureAirDial({ target: 'volume' }).then(setAirDial)}
+                    className="px-2 py-0.5 text-[11px]"
+                  >
+                    Volume
+                  </Button>
+                  <Button
+                    variant={airDial.target === 'brightness' ? 'primary' : 'secondary'}
+                    onClick={() => void apiClient.configureAirDial({ target: 'brightness' }).then(setAirDial)}
+                    className="px-2 py-0.5 text-[11px]"
+                  >
+                    Brightness
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="border-t border-[var(--border-subtle)] pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--text-primary)]">Air Drawing Canvas</span>
+            <div className="flex gap-1.5">
+              <Button variant="secondary" onClick={() => void apiClient.controlAirDrawing({ action: 'undo' })} className="px-2 py-0.5 text-[11px]">Undo</Button>
+              <Button variant="secondary" onClick={() => void apiClient.controlAirDrawing({ action: 'clear' })} className="px-2 py-0.5 text-[11px]">Clear</Button>
+              <Button variant="primary" onClick={() => void apiClient.controlAirDrawing({ action: 'save' })} className="px-2 py-0.5 text-[11px]">Save PNG</Button>
+            </div>
+          </div>
+
+          {autoLock && (
+            <div className="border-t border-[var(--border-subtle)] pt-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="font-semibold text-[var(--text-primary)]">Optional Auto-Lock (Default OFF)</span>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Local face presence only · Timeout: {autoLock.inactivity_timeout_sec}s
+                  </p>
+                </div>
+                <Button
+                  variant={autoLock.enabled ? 'primary' : 'secondary'}
+                  onClick={() => void apiClient.configureAutoLock({ enabled: !autoLock.enabled }).then(() => loadState())}
+                  className="px-2.5 py-1 text-[11px]"
+                >
+                  {autoLock.enabled ? 'ENABLED' : 'OFF'}
+                </Button>
+              </div>
+              {autoLock.countdown_active && (
+                <div className="flex items-center justify-between border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-rose-200">
+                  <span>Locking in {autoLock.countdown_remaining_sec}s (no presence detected)</span>
+                  <Button variant="danger" onClick={() => void apiClient.cancelAutoLock().then(() => loadState())} className="px-2 py-0.5 text-[11px]">
+                    Cancel Lock
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
+
+        <Card className="lg:col-span-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                Gesture Wheel Editor
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Open palm (0.8s) opens wheel · Pinch selects · Fist closes
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              onClick={() => void apiClient.resetGestureWheel().then(() => loadState())}
+              className="text-xs"
+            >
+              Restore Defaults
+            </Button>
+          </div>
+
+          {wheelConfig && (
+            <div className="space-y-2 text-xs">
+              {wheelConfig.main_ring.map((sector, idx) => (
+                <div key={sector.id} className="flex items-center gap-2 border border-[var(--border-subtle)] bg-black/40 px-2.5 py-1.5">
+                  <input
+                    type="text"
+                    value={sector.label}
+                    onChange={(e) => {
+                      const next = [...wheelConfig.main_ring];
+                      next[idx] = { ...sector, label: e.target.value };
+                      setWheelConfig({ ...wheelConfig, main_ring: next });
+                    }}
+                    className="w-28 border border-[var(--border-subtle)] bg-black/60 px-2 py-0.5 text-xs text-[var(--text-primary)]"
+                  />
+                  <span className="font-mono text-[11px] text-[var(--accent-primary)] flex-1">{sector.action}</span>
+                  <Button
+                    variant={sector.enabled ? 'primary' : 'secondary'}
+                    onClick={() => {
+                      const next = [...wheelConfig.main_ring];
+                      next[idx] = { ...sector, enabled: !sector.enabled };
+                      const updated = { ...wheelConfig, main_ring: next };
+                      setWheelConfig(updated);
+                      void apiClient.updateGestureWheel(updated);
+                    }}
+                    className="px-2 py-0.5 text-[11px]"
+                  >
+                    {sector.enabled ? 'ON' : 'OFF'}
+                  </Button>
+                </div>
+              ))}
+              <Button
+                variant="primary"
+                onClick={() =>
+                  void apiClient
+                    .updateGestureWheel(wheelConfig)
+                    .catch((e) => setError(e instanceof Error ? e.message : 'Invalid wheel config'))
+                }
+                className="text-xs"
+              >
+                Save Wheel Configuration
+              </Button>
+            </div>
+          )}
+        </Card>
+      </div>
     </div>
   );
 };

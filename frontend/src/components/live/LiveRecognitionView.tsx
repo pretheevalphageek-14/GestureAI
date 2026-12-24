@@ -9,7 +9,7 @@ import {
   Square,
   VideoOff,
 } from 'lucide-react';
-import { apiClient } from '../../api/client';
+import { apiClient, buildStreamUrl } from '../../api/client';
 import type { HandSummary, RecognitionMode, SystemStatus } from '../../types/system';
 import { Badge, Button, Card, ErrorBanner } from '../ui/Primitives';
 
@@ -259,7 +259,7 @@ export const LiveRecognitionView: React.FC<LiveRecognitionViewProps> = ({ status
               {status.camera_status === 'RUNNING' ? (
                 <img
                   key={streamKey}
-                  src={`/api/live/stream?k=${streamKey}`}
+                  src={buildStreamUrl(streamKey)}
                   alt="GestureAI live webcam feed"
                   className="h-full w-full object-contain"
                 />

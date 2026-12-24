@@ -1,5 +1,6 @@
 """Phase 8 production hardening, security, diagnostics, backup, and packaging helpers."""
 
+from src.platform.auth import LaunchAuthManager, SecurityConfig
 from src.platform.backup import (
     BackupError,
     create_backup_archive,
@@ -26,7 +27,9 @@ from src.platform.updater import UpdateChecker, UpdateManifest, parse_semver
 __all__ = [
     "BackupError",
     "CURRENT_SCHEMA_VERSION",
+    "LaunchAuthManager",
     "RuntimePaths",
+    "SecurityConfig",
     "SecurityValidationError",
     "UpdateChecker",
     "UpdateManifest",

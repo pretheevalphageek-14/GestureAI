@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from './api/client';
+import { apiClient, setLaunchToken } from './api/client';
 import { AnalyticsView } from './components/analytics/AnalyticsView';
 import { OverviewDashboard } from './components/dashboard/OverviewDashboard';
 import { GestureOSView } from './components/gesture-os/GestureOSView';
@@ -38,6 +38,7 @@ export function App() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [devTokenInput, setDevTokenInput] = useState('');
 
   const refresh = useCallback(async () => {
     try {
@@ -123,6 +124,32 @@ export function App() {
 
         <main className="flex-1 overflow-y-auto p-6 space-y-5">
           {error && <ErrorBanner message={error} onRetry={refresh} />}
+          {error && error.includes('401') && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setLaunchToken(devTokenInput);
+                setDevTokenInput('');
+                void refresh();
+              }}
+              className="flex items-center gap-2 border border-[var(--border-subtle)] bg-black/50 p-3 text-xs"
+            >
+              <span className="text-[var(--text-secondary)]">Vite Dev Token:</span>
+              <input
+                type="password"
+                placeholder="Paste per-launch token..."
+                value={devTokenInput}
+                onChange={(e) => setDevTokenInput(e.target.value)}
+                className="flex-1 border border-[var(--border-subtle)] bg-black px-2.5 py-1 text-[var(--text-primary)]"
+              />
+              <button
+                type="submit"
+                className="border border-[var(--border-subtle)] bg-white/10 px-3 py-1 text-[var(--text-primary)] hover:bg-white/20"
+              >
+                Authenticate
+              </button>
+            </form>
+          )}
 
           {loading ? (
             <LoadingState />

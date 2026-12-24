@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -24,9 +25,15 @@ from src.custom_gestures import (
 )
 from src.dashboard.app_state import CommandCenterService
 from src.isl.isl_vision_model import ISLVisionLoadError
+from src.gesture_os.gesture_wheel import (
+    GestureWheelConfig,
+    WheelSectorItem,
+    validate_wheel_config,
+)
+from src.gesture_os.mode_manager import InteractionMode
 from src.gesture_os.os_core import GestureOSError
 from src.isl import SanketModelLoadError
-from src.platform import BackupError, get_runtime_paths
+from src.platform import BackupError, LaunchAuthManager, SecurityConfig, get_runtime_paths
 
 
 class ModeRequest(BaseModel):
@@ -144,24 +151,55 @@ class RestoreBackupRequest(BaseModel):
     confirm_overwrite: bool = False
 
 
-def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
+def create_app(
+    service: Optional[CommandCenterService] = None,
+    auth_manager: Optional[LaunchAuthManager] = None,
+) -> FastAPI:
     """Create and configure the FastAPI Command Center application."""
     svc = service or CommandCenterService()
+    auth = auth_manager or LaunchAuthManager(SecurityConfig())
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+        yield
+        auth.invalidate()
+
     app = FastAPI(
         title="GestureAI Command Center API",
         version=svc.config.version,
+        lifespan=lifespan,
     )
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_origins=sorted(auth.config.trusted_origins),
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "X-GestureAI-Token"],
     )
 
     @app.middleware("http")
-    async def security_headers_middleware(request: Request, call_next: Any) -> Any:
+    async def security_and_auth_middleware(request: Request, call_next: Any) -> Any:
+        raw_host = request.headers.get("host")
+        if not auth.is_valid_host(raw_host):
+            return JSONResponse(status_code=403, content={"detail": "Invalid Host header."})
+
+        raw_origin = request.headers.get("origin")
+        if not auth.is_valid_origin(raw_origin, raw_host):
+            return JSONResponse(status_code=403, content={"detail": "Untrusted Origin."})
+
+        if request.url.path.startswith("/api/"):
+            token = auth.extract_token_from_headers_and_query(
+                request.headers.get("authorization"),
+                request.headers.get("x-gestureai-token"),
+                request.query_params.get("token"),
+            )
+            if not auth.verify_token(token):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Missing or invalid per-launch authentication token."},
+                )
+
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
@@ -176,6 +214,7 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
         )
 
     app.state.service = svc
+    app.state.auth = auth
 
     @app.get("/api/health")
     def health() -> Dict[str, str]:
@@ -531,6 +570,195 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
             )
         return svc.get_gesture_os_state()
 
+    # --- Phases 1-3: Modes, Gesture Wheel, Quick Pause, Air Dial, App Context, Interactive Tools ---
+
+    @app.get("/api/gesture-os/modes")
+    def get_interaction_modes() -> Dict[str, Any]:
+        return svc.gesture_os.mode_manager.get_state()
+
+    @app.post("/api/gesture-os/modes/{mode}")
+    def switch_interaction_mode(mode: str) -> Dict[str, Any]:
+        try:
+            target = InteractionMode(mode)
+            svc.gesture_os.mode_manager.switch_mode(target, reason="dashboard_api")
+            return svc.gesture_os.mode_manager.get_state()
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/gesture-os/quick-pause")
+    def quick_pause_action(payload: Dict[str, Any]) -> Dict[str, Any]:
+        action = str(payload.get("action", "")).lower()
+        if action == "pause":
+            ok = svc.gesture_os.quick_pause.pause("dashboard_api")
+        elif action == "resume":
+            ok = svc.gesture_os.quick_pause.resume("dashboard_api")
+        else:
+            raise HTTPException(status_code=400, detail="action must be 'pause' or 'resume'.")
+        return {"ok": ok, **svc.gesture_os.quick_pause.get_state()}
+
+    @app.get("/api/gesture-os/feedback-badge")
+    def get_feedback_badge() -> Dict[str, Any]:
+        return svc.get_feedback_badge_state()
+
+    @app.get("/api/gesture-os/wheel")
+    def get_gesture_wheel() -> Dict[str, Any]:
+        return svc.gesture_os.wheel.get_state()
+
+    @app.put("/api/gesture-os/wheel")
+    def update_gesture_wheel(payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            cur = svc.gesture_os.wheel.config
+            new_cfg = GestureWheelConfig(
+                controlling_hand=str(payload.get("controlling_hand", cur.controlling_hand)),
+                open_hold_sec=float(payload.get("open_hold_sec", cur.open_hold_sec)),
+                idle_timeout_sec=float(payload.get("idle_timeout_sec", cur.idle_timeout_sec)),
+                dead_zone=float(payload.get("dead_zone", cur.dead_zone)),
+                sensitivity=float(payload.get("sensitivity", cur.sensitivity)),
+                smoothing_alpha=float(payload.get("smoothing_alpha", cur.smoothing_alpha)),
+                main_ring=[WheelSectorItem(**item) for item in payload.get("main_ring", [])]
+                if "main_ring" in payload
+                else list(cur.main_ring),
+                outer_ring=[WheelSectorItem(**item) for item in payload.get("outer_ring", [])]
+                if "outer_ring" in payload
+                else list(cur.outer_ring),
+            )
+            validate_wheel_config(new_cfg)
+            svc.gesture_os.wheel.config = new_cfg
+            return svc.gesture_os.wheel.get_state()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/gesture-os/wheel/reset")
+    def reset_gesture_wheel() -> Dict[str, Any]:
+        svc.gesture_os.wheel.config = GestureWheelConfig.default()
+        return svc.gesture_os.wheel.get_state()
+
+    @app.post("/api/gesture-os/wheel/confirm-pending")
+    def confirm_wheel_pending() -> Dict[str, Any]:
+        ok, msg = svc.gesture_os.wheel.confirm_pending_action()
+        return {"ok": ok, "message": msg, "wheel": svc.gesture_os.wheel.get_state()}
+
+    @app.get("/api/gesture-os/app-context")
+    def get_app_context() -> Dict[str, Any]:
+        return svc.gesture_os.app_context.get_state()
+
+    @app.get("/api/gesture-os/air-dial")
+    def get_air_dial() -> Dict[str, Any]:
+        return svc.gesture_os.air_dial.get_state()
+
+    @app.post("/api/gesture-os/air-dial")
+    def configure_air_dial(payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            if "target" in payload:
+                svc.gesture_os.air_dial.set_target(str(payload["target"]))
+            if "sensitivity" in payload:
+                svc.gesture_os.air_dial.config.sensitivity = max(
+                    0.2, min(3.0, float(payload["sensitivity"]))
+                )
+            return svc.gesture_os.air_dial.get_state()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/gesture-os/air-drawing")
+    def get_air_drawing() -> Dict[str, Any]:
+        return svc.gesture_os.air_drawing.get_state()
+
+    @app.post("/api/gesture-os/air-drawing")
+    def control_air_drawing(payload: Dict[str, Any]) -> Dict[str, Any]:
+        action = str(payload.get("action", "")).lower()
+        if action == "undo":
+            svc.gesture_os.air_drawing.undo()
+        elif action == "clear":
+            svc.gesture_os.air_drawing.clear()
+        elif action == "brush":
+            svc.gesture_os.air_drawing.set_brush(
+                brush_size=payload.get("brush_size"),
+                color_hex=payload.get("color_hex"),
+            )
+        elif action == "save":
+            out = svc._runtime_paths.backups_dir / "air_drawing_latest.png"
+            saved = svc.gesture_os.air_drawing.save_png(out)
+            return {"saved_path": str(saved), **svc.gesture_os.air_drawing.get_state()}
+        else:
+            raise HTTPException(status_code=400, detail="Unsupported air-drawing action.")
+        return svc.gesture_os.air_drawing.get_state()
+
+    @app.get("/api/gesture-os/presentation")
+    def get_presentation_state() -> Dict[str, Any]:
+        return svc.gesture_os.presentation.get_state()
+
+    @app.get("/api/gesture-os/two-hand-zoom")
+    def get_two_hand_zoom_state() -> Dict[str, Any]:
+        return svc.gesture_os.two_hand_zoom.get_state()
+
+    # --- Phase 4: ISL Practice Mode & Live Captions ---
+
+    @app.get("/api/isl/practice/state")
+    def get_isl_practice_state() -> Dict[str, Any]:
+        return svc.isl_practice.get_state()
+
+    @app.post("/api/isl/practice/start")
+    def start_isl_practice(payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            letter = str(payload.get("target_letter", "A"))
+            return svc.isl_practice.start_session(letter)
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/isl/practice/retry")
+    def retry_isl_practice() -> Dict[str, Any]:
+        try:
+            return svc.isl_practice.retry()
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/isl/practice/stop")
+    def stop_isl_practice() -> Dict[str, Any]:
+        return svc.isl_practice.stop()
+
+    @app.get("/api/isl/captions/state")
+    def get_isl_captions_state() -> Dict[str, Any]:
+        return svc.live_captions.get_state()
+
+    @app.post("/api/isl/captions/action")
+    def isl_captions_action(payload: Dict[str, Any]) -> Dict[str, Any]:
+        action = str(payload.get("action", "")).lower()
+        if action == "pause":
+            svc.live_captions.set_paused(True)
+        elif action == "resume":
+            svc.live_captions.set_paused(False)
+        elif action == "clear":
+            svc.live_captions.clear()
+        elif action == "speak":
+            svc.live_captions.speak()
+        elif action == "set_text":
+            svc.live_captions.set_text(str(payload.get("value", "")))
+        elif action == "apply_suggestion":
+            svc.live_captions.apply_suggestion(str(payload.get("value", "")))
+        else:
+            raise HTTPException(status_code=400, detail="Unsupported captions action.")
+        return svc.live_captions.get_state()
+
+    # --- Phase 5: Optional Auto-Lock ---
+
+    @app.get("/api/security/auto-lock")
+    def get_auto_lock_state() -> Dict[str, Any]:
+        return svc.auto_lock.get_state()
+
+    @app.post("/api/security/auto-lock")
+    def configure_auto_lock(payload: Dict[str, Any]) -> Dict[str, Any]:
+        svc.auto_lock.configure(
+            enabled=payload.get("enabled"),
+            inactivity_timeout_sec=payload.get("inactivity_timeout_sec"),
+            countdown_sec=payload.get("countdown_sec"),
+        )
+        return svc.auto_lock.get_state()
+
+    @app.post("/api/security/auto-lock/cancel")
+    def cancel_auto_lock() -> Dict[str, Any]:
+        svc.auto_lock.cancel_countdown("manual_cancel")
+        return svc.auto_lock.get_state()
+
     # --- Module 8: Analytics & Performance ---
 
     @app.get("/api/analytics")
@@ -683,6 +911,21 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
 
     @app.websocket("/ws/telemetry")
     async def telemetry_ws(websocket: WebSocket) -> None:
+        raw_host = websocket.headers.get("host")
+        raw_origin = websocket.headers.get("origin")
+        token = auth.extract_token_from_headers_and_query(
+            websocket.headers.get("authorization"),
+            websocket.headers.get("x-gestureai-token"),
+            websocket.query_params.get("token"),
+        )
+        if (
+            not auth.is_valid_host(raw_host)
+            or not auth.is_valid_origin(raw_origin, raw_host)
+            or not auth.verify_token(token)
+        ):
+            await websocket.close(code=1008)
+            return
+
         await websocket.accept()
         try:
             await websocket.send_json(svc.get_status())
@@ -694,6 +937,18 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
 
     dist_dir = get_runtime_paths().frontend_dist_dir
     if dist_dir.exists():
+        index_file = dist_dir / "index.html"
+
+        @app.get("/", include_in_schema=False)
+        def serve_dashboard_index() -> HTMLResponse:
+            html = index_file.read_text(encoding="utf-8")
+            meta_tag = f'<meta name="gestureai-launch-token" content="{auth.token}" />'
+            if "</head>" in html:
+                html = html.replace("</head>", f"  {meta_tag}\n  </head>", 1)
+            else:
+                html = meta_tag + html
+            return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
+
         app.mount("/", StaticFiles(directory=str(dist_dir), html=True), name="ui")
 
     return app

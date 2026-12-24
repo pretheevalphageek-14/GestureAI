@@ -13,6 +13,11 @@ from src.api import create_app
 from src.dashboard import CommandCenterService
 
 
+def _authed_client(svc: CommandCenterService) -> TestClient:
+    app = create_app(svc)
+    return TestClient(app, headers={"Authorization": f"Bearer {app.state.auth.token}"})
+
+
 class TestCommandCenterAPI(unittest.TestCase):
     """Tests for health, status, notifications, and emergency-stop endpoints."""
 
@@ -32,7 +37,7 @@ class TestCommandCenterAPI(unittest.TestCase):
                 ),
             )
             svc = CommandCenterService(cfg)
-            client = TestClient(create_app(svc))
+            client = _authed_client(svc)
 
             r_health = client.get("/api/health")
             self.assertEqual(r_health.status_code, 200)
@@ -81,7 +86,7 @@ class TestCommandCenterAPI(unittest.TestCase):
                 ),
             )
             svc = CommandCenterService(cfg)
-            client = TestClient(create_app(svc))
+            client = _authed_client(svc)
 
             # Stream should reject cleanly when camera is stopped
             r_stream = client.get("/api/live/stream")
@@ -175,7 +180,7 @@ class TestCommandCenterAPI(unittest.TestCase):
                 ),
             )
             svc = CommandCenterService(cfg)
-            client = TestClient(create_app(svc))
+            client = _authed_client(svc)
 
             # Create gesture
             r_create = client.post(
@@ -245,7 +250,7 @@ class TestCommandCenterAPI(unittest.TestCase):
                 ),
             )
             svc = CommandCenterService(cfg)
-            client = TestClient(create_app(svc))
+            client = _authed_client(svc)
 
             # Training with empty dataset should fail cleanly with 400
             r_fail = client.post(
@@ -329,7 +334,7 @@ class TestCommandCenterAPI(unittest.TestCase):
                 ),
             )
             svc = CommandCenterService(cfg)
-            client = TestClient(create_app(svc))
+            client = _authed_client(svc)
 
             # ISL state & actions
             r_isl = client.get("/api/isl/state")

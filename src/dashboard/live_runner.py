@@ -299,7 +299,14 @@ class LiveVisionRunner:
                             self._service.isl_vision_last_prediction = alphabet_pred
                             self._service.isl_live_sign = alphabet_pred.letter.lower()
                             self._service.isl_live_confidence = alphabet_pred.confidence
+                            self._service.isl_practice.evaluate_prediction(alphabet_pred, now=ts)
                             if alphabet_pred.status == "PREDICTED":
+                                self._service.live_captions.ingest_prediction(
+                                    label=alphabet_pred.letter,
+                                    confidence=alphabet_pred.confidence,
+                                    timestamp=ts,
+                                    category="isl_vision_alphabet",
+                                )
                                 self._service.record_isl_prediction(
                                     label=alphabet_pred.letter,
                                     confidence=alphabet_pred.confidence,
@@ -343,7 +350,10 @@ class LiveVisionRunner:
                         optimized_output = optimizer.optimize(intelligent.output)
                         stabilized = smoother.smooth(optimized_output)
                         action_manager.process_output(stabilized)
-                        if self._service.gesture_os.dispatcher.state == OSExecutionState.ACTIVE:
+                        if self._service.gesture_os.dispatcher.state in (
+                            OSExecutionState.ACTIVE,
+                            OSExecutionState.PAUSED,
+                        ):
                             os_report = self._service.gesture_os.process_frame(stabilized, tracked_frame)
                             self._service.last_os_report = {
                                 "cursor_pos": list(os_report.cursor_pos) if os_report.cursor_pos else None,
@@ -354,6 +364,7 @@ class LiveVisionRunner:
                                 ],
                                 "latency_ms": os_report.latency_ms,
                             }
+                        self._service.auto_lock.process_frame(frame, now=ts)
 
                         left_g = stabilized.left_gesture or "none"
                         right_g = stabilized.right_gesture or "none"

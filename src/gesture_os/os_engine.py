@@ -7,19 +7,27 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from config.settings import GestureOSConfig
+from src.gesture_os.air_dial import AirDialController
+from src.gesture_os.air_drawing import AirDrawingController
+from src.gesture_os.app_context import PerAppContextController
 from src.gesture_os.brightness_controller import BrightnessController
 from src.gesture_os.calibration import CalibrationManager, UserProfile
 from src.gesture_os.click_controller import ClickController
 from src.gesture_os.drag_controller import DragController
+from src.gesture_os.gesture_wheel import GestureWheelController, WindowsWheelActionExecutor
 from src.gesture_os.media_controller import MediaController
+from src.gesture_os.mode_manager import InteractionMode, InteractionModeManager
 from src.gesture_os.os_core import (
     GestureOSDispatcher,
     OSActionResult,
     OSExecutionState,
 )
+from src.gesture_os.presentation_mode import PresentationModeController
+from src.gesture_os.quick_pause import QuickPauseController
 from src.gesture_os.safety import PermissionTier, SafetyGuard
 from src.gesture_os.scroll_controller import ScrollController
 from src.gesture_os.two_hand_shortcuts import TwoHandShortcutManager
+from src.gesture_os.two_hand_zoom import TwoHandZoomController
 from src.gesture_os.virtual_keyboard import VirtualKeyboard
 from src.gesture_os.virtual_mouse import VirtualMouse
 from src.gesture_os.volume_controller import VolumeController
@@ -68,10 +76,58 @@ class GestureOSEngine:
         self.shortcuts = TwoHandShortcutManager(self.dispatcher)
         self.calibration = CalibrationManager()
         self.safety = SafetyGuard(self.dispatcher, drag_controller=self.drag)
+        self.mode_manager = InteractionModeManager(self.dispatcher)
+        self.quick_pause = QuickPauseController(self.dispatcher)
+        self.app_context = PerAppContextController()
+        self._wheel_executor = WindowsWheelActionExecutor()
+        self.wheel = GestureWheelController(
+            self.dispatcher,
+            self.mode_manager,
+            action_executor=self._execute_wheel_action,
+        )
+        self.air_dial = AirDialController(
+            self.dispatcher, self.mode_manager, self.volume, self.brightness
+        )
+        self.air_drawing = AirDrawingController(self.dispatcher, self.mode_manager)
+        self.presentation = PresentationModeController(
+            self.dispatcher, self.mode_manager, self.mouse
+        )
+        self.two_hand_zoom = TwoHandZoomController(
+            self.dispatcher, self.mode_manager, self.scroll
+        )
 
         self.cursor_control_enabled: bool = True
         self._register_all_actions()
         self.register_default_mappings()
+
+    def _execute_wheel_action(self, action: str) -> Tuple[bool, str]:
+        if action.startswith("browser_"):
+            return self.app_context.execute_browser_action(action)
+        if action == "media_play_pause":
+            self.media.backend.play_pause()
+            return True, "Media play/pause toggled."
+        if action == "media_next":
+            self.media.backend.next_track()
+            return True, "Skipped to next track."
+        if action == "media_previous":
+            self.media.backend.previous_track()
+            return True, "Returned to previous track."
+        if action == "volume_mute":
+            self.volume.backend.toggle_mute()
+            return True, "Volume mute toggled."
+        if action == "switch_mode_air_drawing":
+            self.mode_manager.switch_mode(InteractionMode.AIR_DRAWING, "wheel")
+            return True, "Switched to Air Drawing mode."
+        if action == "switch_mode_presentation":
+            self.mode_manager.switch_mode(InteractionMode.PRESENTATION, "wheel")
+            return True, "Switched to Presentation mode."
+        if action == "switch_mode_air_dial":
+            self.mode_manager.switch_mode(InteractionMode.AIR_DIAL, "wheel")
+            return True, "Switched to Air Dial mode."
+        if action == "switch_mode_two_hand_zoom":
+            self.mode_manager.switch_mode(InteractionMode.TWO_HAND_ZOOM, "wheel")
+            return True, "Switched to Two-Hand Zoom mode."
+        return self._wheel_executor.execute(action)
 
     def register_default_mappings(self) -> None:
         """Register safe, non-destructive default gesture-to-OS mappings."""
@@ -135,7 +191,11 @@ class GestureOSEngine:
     ) -> GestureOSFrameReport:
         """Execute Gesture OS controllers for one stabilized dual-hand frame."""
         start = time.perf_counter()
+        self.quick_pause.process_frame(stabilized)
+
         if self.dispatcher.state != OSExecutionState.ACTIVE:
+            if self.wheel.is_open:
+                self.wheel.close(f"os_{self.dispatcher.state.value}")
             return GestureOSFrameReport(
                 state=self.dispatcher.state,
                 cursor_pos=None,
@@ -145,16 +205,31 @@ class GestureOSEngine:
             )
 
         ts = stabilized.raw.timestamp
-        cursor_pos: Optional[Tuple[int, int]] = None
-        if self.cursor_control_enabled:
-            drag_state = self.drag.process_frame(tracked_frame, ts)
-            if drag_state.value != "dragging":
-                cursor_pos = self.mouse.update_from_frame(tracked_frame)
-                self.click.process_frame(tracked_frame, ts)
+        mode = self.mode_manager.active_mode
+        if mode in (InteractionMode.VIRTUAL_MOUSE, InteractionMode.GESTURE_WHEEL):
+            self.wheel.process_frame(stabilized, tracked_frame)
+            mode = self.mode_manager.active_mode
 
-        shortcut_results = self.shortcuts.process(stabilized, tracked_frame)
-        dispatch_results = self.dispatcher.process(stabilized, tracked_frame)
-        all_results: List[OSActionResult] = shortcut_results + dispatch_results
+        cursor_pos: Optional[Tuple[int, int]] = None
+        all_results: List[OSActionResult] = []
+
+        if mode == InteractionMode.AIR_DRAWING:
+            self.air_drawing.process_frame(stabilized, tracked_frame)
+        elif mode == InteractionMode.PRESENTATION:
+            self.presentation.process_frame(stabilized, tracked_frame)
+        elif mode == InteractionMode.AIR_DIAL:
+            self.air_dial.process_frame(stabilized, tracked_frame)
+        elif mode == InteractionMode.TWO_HAND_ZOOM:
+            self.two_hand_zoom.process_frame(stabilized, tracked_frame)
+        elif mode == InteractionMode.VIRTUAL_MOUSE:
+            if self.cursor_control_enabled and not self.mode_manager.is_cursor_suspended:
+                drag_state = self.drag.process_frame(tracked_frame, ts)
+                if drag_state.value != "dragging":
+                    cursor_pos = self.mouse.update_from_frame(tracked_frame)
+                    self.click.process_frame(tracked_frame, ts)
+            shortcut_results = self.shortcuts.process(stabilized, tracked_frame)
+            dispatch_results = self.dispatcher.process(stabilized, tracked_frame)
+            all_results = shortcut_results + dispatch_results
 
         elapsed_ms = round((time.perf_counter() - start) * 1000.0, 4)
         return GestureOSFrameReport(

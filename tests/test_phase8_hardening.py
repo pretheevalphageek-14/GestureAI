@@ -100,7 +100,8 @@ class TestPhase8Hardening(unittest.TestCase):
                 ),
             )
             svc = CommandCenterService(cfg)
-            client = TestClient(create_app(svc))
+            app = create_app(svc)
+            client = TestClient(app, headers={"Authorization": f"Bearer {app.state.auth.token}"})
 
             r_cap = client.get("/api/system/capabilities")
             self.assertEqual(r_cap.status_code, 200)

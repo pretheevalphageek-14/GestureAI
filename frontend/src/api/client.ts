@@ -17,10 +17,54 @@ import type {
   UserProfileItem,
 } from '../types/system';
 
+const TOKEN_STORAGE_KEY = 'gestureai_launch_token';
+
+export function getLaunchToken(): string | null {
+  if (typeof document !== 'undefined') {
+    const meta = document.querySelector('meta[name="gestureai-launch-token"]');
+    const metaVal = meta?.getAttribute('content')?.trim();
+    if (metaVal) return metaVal;
+  }
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const qToken = params.get('token')?.trim();
+    if (qToken) {
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, qToken);
+      params.delete('token');
+      const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+      return qToken;
+    }
+    const stored = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (stored) return stored;
+  }
+  return null;
+}
+
+export function setLaunchToken(token: string): void {
+  if (typeof window !== 'undefined' && token.trim()) {
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, token.trim());
+  }
+}
+
+export function buildStreamUrl(streamKey: number): string {
+  const token = getLaunchToken();
+  const base = `/api/live/stream?k=${streamKey}`;
+  return token ? `${base}&token=${encodeURIComponent(token)}` : base;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getLaunchToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers['X-GestureAI-Token'] = token;
+  }
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
     ...init,
+    headers,
   });
   if (!res.ok) {
     const text = await res.text();
@@ -237,4 +281,102 @@ export const apiClient = {
       '/api/system/update-check',
       { method: 'POST' }
     ),
+
+  // Phases 1-5: Modes, Wheel, Quick Pause, Air Dial, Interactive Tools, ISL Practice/Captions, Auto-Lock
+  getInteractionModes: () =>
+    request<{ active_mode: string; cursor_suspended: boolean; os_state: string }>('/api/gesture-os/modes'),
+  switchInteractionMode: (mode: string) =>
+    request<{ active_mode: string; cursor_suspended: boolean; os_state: string }>(`/api/gesture-os/modes/${mode}`, {
+      method: 'POST',
+    }),
+  quickPauseAction: (action: 'pause' | 'resume') =>
+    request<{ ok: boolean; is_paused: boolean; os_state: string }>('/api/gesture-os/quick-pause', {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  getGestureWheel: () =>
+    request<{
+      is_open: boolean;
+      highlighted_item_id: string | null;
+      config: {
+        sensitivity: number;
+        controlling_hand: string;
+        main_ring: Array<{ id: string; label: string; icon: string; action: string; color: string; enabled: boolean }>;
+      };
+    }>('/api/gesture-os/wheel'),
+  updateGestureWheel: (payload: Record<string, unknown>) =>
+    request<{ config: Record<string, unknown> }>('/api/gesture-os/wheel', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  resetGestureWheel: () =>
+    request<{ config: Record<string, unknown> }>('/api/gesture-os/wheel/reset', { method: 'POST' }),
+  getAirDial: () =>
+    request<{ active: boolean; target: string; value: number; sensitivity: number }>('/api/gesture-os/air-dial'),
+  configureAirDial: (payload: { target?: 'volume' | 'brightness'; sensitivity?: number }) =>
+    request<{ active: boolean; target: string; value: number; sensitivity: number }>('/api/gesture-os/air-dial', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  controlAirDrawing: (payload: { action: 'undo' | 'clear' | 'save' | 'brush'; brush_size?: number; color_hex?: string }) =>
+    request<{ stroke_count: number; brush_size: number; color_hex: string; saved_path?: string }>('/api/gesture-os/air-drawing', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getAutoLock: () =>
+    request<{
+      enabled: boolean;
+      os_active: boolean;
+      user_present: boolean;
+      countdown_active: boolean;
+      countdown_remaining_sec: number;
+      inactivity_timeout_sec: number;
+      detector_available: boolean;
+    }>('/api/security/auto-lock'),
+  configureAutoLock: (payload: { enabled?: boolean; inactivity_timeout_sec?: number; countdown_sec?: number }) =>
+    request<{
+      enabled: boolean;
+      countdown_active: boolean;
+      countdown_remaining_sec: number;
+      inactivity_timeout_sec: number;
+    }>('/api/security/auto-lock', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  cancelAutoLock: () =>
+    request<{ countdown_active: boolean }>('/api/security/auto-lock/cancel', { method: 'POST' }),
+
+  getISLPracticeState: () =>
+    request<{
+      active: boolean;
+      model_loaded: boolean;
+      supported_letters: string[];
+      target_letter: string;
+      phase: string;
+      prep_remaining_sec: number;
+      last_attempt: {
+        target_letter: string;
+        predicted_letter: string;
+        model_confidence: number;
+        matched: boolean;
+        feedback: string;
+      } | null;
+      note: string;
+    }>('/api/isl/practice/state'),
+  startISLPractice: (target_letter: string) =>
+    request('/api/isl/practice/start', { method: 'POST', body: JSON.stringify({ target_letter }) }),
+  retryISLPractice: () => request('/api/isl/practice/retry', { method: 'POST' }),
+  stopISLPractice: () => request('/api/isl/practice/stop', { method: 'POST' }),
+  getISLCaptionsState: () =>
+    request<{
+      paused: boolean;
+      text: string;
+      suggestions: string[];
+      scope_note: string;
+    }>('/api/isl/captions/state'),
+  islCaptionsAction: (action: string, value?: string) =>
+    request<{ paused: boolean; text: string; suggestions: string[]; scope_note: string }>('/api/isl/captions/action', {
+      method: 'POST',
+      body: JSON.stringify({ action, value }),
+    }),
 };

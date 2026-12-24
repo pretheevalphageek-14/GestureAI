@@ -10,7 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { apiClient } from '../../api/client';
+import { apiClient, buildStreamUrl } from '../../api/client';
 import type { ISLState, SystemStatus } from '../../types/system';
 import { Badge, Button, Card, ErrorBanner } from '../ui/Primitives';
 
@@ -24,11 +24,33 @@ export const ISLWorkspaceView: React.FC<ISLWorkspaceViewProps> = ({ status, onRe
   const [error, setError] = useState<string | null>(null);
   const [vocabFilter, setVocabFilter] = useState('');
   const [streamKey, setStreamKey] = useState(0);
+  const [practice, setPractice] = useState<{
+    active: boolean;
+    model_loaded: boolean;
+    supported_letters: string[];
+    target_letter: string;
+    phase: string;
+    prep_remaining_sec: number;
+    last_attempt: { target_letter: string; predicted_letter: string; model_confidence: number; matched: boolean; feedback: string } | null;
+    note: string;
+  } | null>(null);
+  const [captions, setCaptions] = useState<{
+    paused: boolean;
+    text: string;
+    suggestions: string[];
+    scope_note: string;
+  } | null>(null);
 
   const loadISL = useCallback(async () => {
     try {
-      const data = await apiClient.getISLState();
+      const [data, prac, cap] = await Promise.all([
+        apiClient.getISLState(),
+        apiClient.getISLPracticeState(),
+        apiClient.getISLCaptionsState(),
+      ]);
       setIsl(data);
+      setPractice(prac);
+      setCaptions(cap);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load ISL workspace');
     }
@@ -143,7 +165,7 @@ export const ISLWorkspaceView: React.FC<ISLWorkspaceViewProps> = ({ status, onRe
               {cameraRunning ? (
                 <img
                   key={streamKey}
-                  src={`/api/live/stream?k=${streamKey}`}
+                  src={buildStreamUrl(streamKey)}
                   alt="ISL Webcam Preview"
                   className="h-full w-full object-contain"
                 />
@@ -431,6 +453,102 @@ export const ISLWorkspaceView: React.FC<ISLWorkspaceViewProps> = ({ status, onRe
               ))}
             </div>
           </Card>
+
+          {/* Phase 4A: ISL Practice Mode */}
+          {practice && (
+            <Card className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                    ISL Practice Mode
+                  </h2>
+                  <p className="text-[11px] text-[var(--text-secondary)]">{practice.note}</p>
+                </div>
+                <Badge tone={practice.model_loaded ? 'success' : 'neutral'}>
+                  {practice.model_loaded ? 'A-Z MODEL READY' : 'MODEL NOT LOADED'}
+                </Badge>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={practice.target_letter}
+                  onChange={(e) =>
+                    void apiClient
+                      .startISLPractice(e.target.value)
+                      .then(() => loadISL())
+                      .catch((err) => setError(err instanceof Error ? err.message : 'Practice error'))
+                  }
+                  className="border border-[var(--border-subtle)] bg-black/60 px-2 py-1 text-xs text-[var(--text-primary)]"
+                >
+                  {(practice.supported_letters.length ? practice.supported_letters : ['A']).map((l) => (
+                    <option key={l} value={l}>{l}</option>
+                  ))}
+                </select>
+                <Button variant="primary" onClick={() => void apiClient.startISLPractice(practice.target_letter).then(() => loadISL()).catch((err) => setError(err instanceof Error ? err.message : 'Load ISL Vision model first'))}>
+                  Start Practice
+                </Button>
+                <Button variant="secondary" onClick={() => void apiClient.retryISLPractice().then(() => loadISL()).catch(() => undefined)}>
+                  Retry
+                </Button>
+                <Button variant="secondary" onClick={() => void apiClient.stopISLPractice().then(() => loadISL())}>
+                  Stop
+                </Button>
+              </div>
+              {practice.active && (
+                <div className="border border-[var(--border-subtle)] bg-black/40 p-2.5 text-xs">
+                  <div>Target: <span className="font-bold">{practice.target_letter}</span> · Phase: <span className="font-mono">{practice.phase}</span> {practice.phase === 'preparing' ? `(${practice.prep_remaining_sec}s)` : ''}</div>
+                  {practice.last_attempt && (
+                    <div className="mt-1 text-[var(--text-secondary)]">
+                      Predicted: <span className="text-[var(--text-primary)] font-semibold">{practice.last_attempt.predicted_letter}</span> · Model Confidence: {(practice.last_attempt.model_confidence * 100).toFixed(1)}% — {practice.last_attempt.feedback}
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+          )}
+
+          {/* Phase 4B: Live Captions */}
+          {captions && (
+            <Card className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                    Live ISL Captions
+                  </h2>
+                  <p className="text-[11px] text-[var(--text-secondary)]">{captions.scope_note}</p>
+                </div>
+                <Badge tone={captions.paused ? 'warning' : 'success'}>
+                  {captions.paused ? 'PAUSED' : 'LIVE'}
+                </Badge>
+              </div>
+              <textarea
+                value={captions.text}
+                onChange={(e) => void apiClient.islCaptionsAction('set_text', e.target.value).then(setCaptions)}
+                rows={2}
+                placeholder="Confirmed signs appear here..."
+                className="w-full border border-[var(--border-subtle)] bg-black/60 p-2 text-xs text-[var(--text-primary)]"
+              />
+              {captions.suggestions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {captions.suggestions.map((w) => (
+                    <Button key={w} variant="secondary" onClick={() => void apiClient.islCaptionsAction('apply_suggestion', w).then(setCaptions)} className="px-2 py-0.5 text-[11px]">
+                      {w}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => void apiClient.islCaptionsAction(captions.paused ? 'resume' : 'pause').then(setCaptions)}>
+                  {captions.paused ? 'Resume' : 'Pause'}
+                </Button>
+                <Button variant="primary" onClick={() => void apiClient.islCaptionsAction('speak').then(setCaptions)}>
+                  Read Aloud
+                </Button>
+                <Button variant="danger" onClick={() => void apiClient.islCaptionsAction('clear').then(setCaptions)}>
+                  Clear
+                </Button>
+              </div>
+            </Card>
+          )}
         </div>
       </div>
     </div>

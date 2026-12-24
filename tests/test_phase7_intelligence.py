@@ -152,7 +152,8 @@ class TestPhase7PartAModules(unittest.TestCase):
                 isl=ISLConfig(datasets_dir=str(root / "ids"), models_dir=str(root / "im"), db_path=str(root / "i.db")),
             )
             svc = CommandCenterService(cfg)
-            client = TestClient(create_app(svc))
+            app = create_app(svc)
+            client = TestClient(app, headers={"Authorization": f"Bearer {app.state.auth.token}"})
 
             self.assertEqual(client.get("/api/intelligence/state").status_code, 200)
             self.assertEqual(

@@ -43,6 +43,8 @@ from src.isl import (
     WindowsSAPIBackend,
 )
 from src.isl.isl_vision_model import ISLVisionModel
+from src.isl.live_captions import LiveCaptionsController
+from src.isl.practice_mode import ISLPracticeController
 from src.platform import (
     UpdateChecker,
     configure_production_logging,
@@ -54,6 +56,7 @@ from src.platform import (
     restore_backup_archive,
     validate_backup_archive,
 )
+from src.platform.auto_lock import AutoLockController
 
 
 @dataclass(frozen=True)
@@ -105,6 +108,13 @@ class CommandCenterService:
             model_dir=self._runtime_paths.bundle_root / "models" / "pretrained" / "isl"
         )
         self.isl_vision_last_prediction = None
+        self.isl_practice = ISLPracticeController(self.isl_vision_model)
+        self.live_captions = LiveCaptionsController(
+            translator=self.isl_pipeline.translator,
+            sentence_builder=self.isl_pipeline.sentence_builder,
+            tts=self.isl_pipeline.tts,
+        )
+        self.auto_lock = AutoLockController(self.gesture_os.dispatcher)
         self.last_os_report: Optional[Dict[str, Any]] = None
         self.os_last_error: Optional[str] = None
 
@@ -917,3 +927,18 @@ class CommandCenterService:
     def check_updates(self, manifest_data: Dict[str, Any]) -> Dict[str, Any]:
         checker = UpdateChecker(self.config.version)
         return checker.check_manifest(manifest_data)
+
+    def get_feedback_badge_state(self) -> Dict[str, Any]:
+        """Real live state for the Phase 2 Gesture Feedback Badge."""
+        right_conf = float(self.right_hand.get("confidence", 0.0)) if self.right_hand.get("detected") else 0.0
+        left_conf = float(self.left_hand.get("confidence", 0.0)) if self.left_hand.get("detected") else 0.0
+        conf = max(right_conf, left_conf)
+        os_state = self.gesture_os.dispatcher.state.value
+        return {
+            "gesture": self.current_gesture,
+            "confidence": round(conf, 3),
+            "active_mode": self.gesture_os.mode_manager.active_mode.value,
+            "os_state": os_state,
+            "paused": self.gesture_os.quick_pause.is_paused,
+            "emergency_stopped": os_state == "emergency_stopped",
+        }
