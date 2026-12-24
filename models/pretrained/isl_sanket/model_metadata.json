@@ -1,0 +1,11 @@
+{
+  "model_name": "sanket_isl_transformer",
+  "version": "v0.4.0",
+  "checkpoint_filename": "transformer-frame-step6-seed2.pt",
+  "expected_sha256": "2109ffc69c0c33a18360d094ebd3b03686a907d24f3f0d58040879c6ba2648e7",
+  "source_repo": "https://github.com/aashoday/sanket",
+  "source_url": "https://github.com/aashoday/sanket/releases/download/v0.4.0/transformer-frame-step6-seed2.pt",
+  "license": "AGPL-3.0-only (code) / CC-BY-4.0 (INCLUDE data & weights)",
+  "checkpoint_present": false,
+  "note": "Upstream v0.4.0 GitHub release URL returned HTTP 404; place verified transformer-frame-step6-seed2.pt here to enable inference."
+}

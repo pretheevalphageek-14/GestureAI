@@ -44,3 +44,9 @@ frontend/dist/
 backups/
 logs/
 
+
+!models/pretrained/
+!models/pretrained/isl/
+!models/pretrained/isl/*.keras
+!models/pretrained/isl/*.pkl
+!models/pretrained/isl/model_metadata.json

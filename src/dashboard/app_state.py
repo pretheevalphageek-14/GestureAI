@@ -37,8 +37,12 @@ from src.isl import (
     ISLTTSController,
     NullTTSBackend,
     SINGLE_HAND_STATIC_LETTERS,
+    SanketISLInferenceEngine,
+    SanketModelLoadError,
+    SanketModelLoader,
     WindowsSAPIBackend,
 )
+from src.isl.isl_vision_model import ISLVisionModel
 from src.platform import (
     UpdateChecker,
     configure_production_logging,
@@ -93,6 +97,14 @@ class CommandCenterService:
         self.isl_live_sign: str = "none"
         self.isl_live_confidence: float = 0.0
         self.isl_live_category: Optional[str] = None
+        self.sanket_loader = SanketModelLoader(
+            model_dir=self._runtime_paths.bundle_root / "models" / "pretrained" / "isl_sanket"
+        )
+        self.sanket_engine = SanketISLInferenceEngine(self.sanket_loader)
+        self.isl_vision_model = ISLVisionModel(
+            model_dir=self._runtime_paths.bundle_root / "models" / "pretrained" / "isl"
+        )
+        self.isl_vision_last_prediction = None
         self.last_os_report: Optional[Dict[str, Any]] = None
         self.os_last_error: Optional[str] = None
 
@@ -477,7 +489,25 @@ class CommandCenterService:
             "confirmed_sentences": list(s_state.confirmed_sentences),
             "prediction_history": list(self.isl_prediction_history),
             "supported_geometric_letters": list(SINGLE_HAND_STATIC_LETTERS),
-            "trained_models_loaded": trained_loaded,
+            "trained_models_loaded": (
+                trained_loaded or self.sanket_loader.is_loaded or self.isl_vision_model.is_loaded
+            ),
+            "sanket": {
+                **self.sanket_loader.get_status(),
+                "last_prediction": (
+                    self.sanket_engine.last_prediction.to_dict()
+                    if self.sanket_engine.last_prediction
+                    else None
+                ),
+            },
+            "isl_vision": {
+                **self.isl_vision_model.get_status(),
+                "last_prediction": (
+                    self.isl_vision_last_prediction.to_dict()
+                    if getattr(self, "isl_vision_last_prediction", None)
+                    else None
+                ),
+            },
             "vocabulary": [
                 {
                     "label": s.label,
@@ -517,6 +547,54 @@ class CommandCenterService:
         else:
             raise ValueError(f"Unsupported ISL action '{action}'.")
         return self.get_isl_state()
+
+    def load_sanket_model(self) -> Dict[str, Any]:
+        """Verify SHA-256, load Sanket SignTransformer, and register in ModelRegistry."""
+        bundle = self.sanket_loader.load(verify_checksum=True)
+        self.model_registry.register_pretrained_model(
+            model_id="pretrained_isl_sanket_v0_4_0",
+            model_name="sanket_isl_transformer",
+            version=4,
+            gesture_type="isl_isolated",
+            hand_mode="holistic_75",
+            classes=bundle.labels,
+            dataset_ref="INCLUDE (CC-BY-4.0)",
+            algorithm="SignTransformer",
+            model_path=bundle.checkpoint_path,
+            sha256=str(bundle.metadata.get("expected_sha256", "")),
+            compatibility="sanket-v0.4.0",
+            metadata={
+                "license": bundle.metadata.get("license"),
+                "source_url": bundle.metadata.get("source_url"),
+                "input_spec": {"landmarks": [1, "T", 75, 3], "mask": [1, "T", 75]},
+            },
+        )
+        self.add_notification(
+            "success",
+            "Sanket ISL Model Loaded",
+            f"Loaded {len(bundle.labels)} isolated ISL classes on {bundle.device}.",
+        )
+        return self.sanket_loader.get_status()
+
+    def unload_sanket_model(self) -> Dict[str, Any]:
+        self.sanket_loader.unload()
+        self.sanket_engine.adapter.reset()
+        self.add_notification("info", "Sanket ISL Model Unloaded", "Pretrained ISL model unloaded.")
+        return self.sanket_loader.get_status()
+
+    def load_isl_vision_model(self) -> Dict[str, Any]:
+        """Load the single-hand/dual-hand ISL-Vision A-Z checkpoint."""
+        self.isl_vision_model.load()
+        self.add_notification(
+            "success", "ISL-Vision Loaded", "Loaded the verified A-Z alphabet checkpoint."
+        )
+        return self.isl_vision_model.get_status()
+
+    def unload_isl_vision_model(self) -> Dict[str, Any]:
+        self.isl_vision_model.unload()
+        self.isl_vision_last_prediction = None
+        self.add_notification("info", "ISL-Vision Unloaded", "Alphabet checkpoint unloaded.")
+        return self.isl_vision_model.get_status()
 
     # --- Module 7: Gesture OS Control Center ---
 

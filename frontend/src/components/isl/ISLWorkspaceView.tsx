@@ -188,9 +188,109 @@ export const ISLWorkspaceView: React.FC<ISLWorkspaceViewProps> = ({ status, onRe
               </span>{' '}
               + numbers &amp; curated words.{' '}
               {isl?.trained_models_loaded
-                ? 'Trained ISL ML model loaded for dual-hand/dynamic signs.'
-                : 'No trained ISL ML model loaded yet (2-hand/dynamic letters require training).'}
+                ? 'Pretrained ISL model active.'
+                : 'No trained/pretrained ISL checkpoint loaded yet (2-hand/word signs require checkpoint).'}
             </p>
+
+            {isl?.sanket && (
+              <div className="mt-3 border-t border-[var(--border-subtle)] pt-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {isl.sanket.model_name} ({isl.sanket.version})
+                    </span>{' '}
+                    <Badge
+                      tone={
+                        isl.sanket.loaded
+                          ? 'success'
+                          : isl.sanket.status === 'CHECKPOINT_MISSING'
+                            ? 'warning'
+                            : 'neutral'
+                      }
+                    >
+                      {isl.sanket.status}
+                    </Badge>
+                    {isl.sanket.last_prediction && (
+                      <span className="ml-2 font-mono-num text-[var(--text-secondary)]">
+                        {isl.sanket.last_prediction.inference_latency_ms} ms
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex gap-1.5">
+                    {!isl.sanket.loaded ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          void apiClient
+                            .loadSanketModel()
+                            .then(loadISL)
+                            .catch((e) => setError(e instanceof Error ? e.message : 'Load failed'))
+                        }
+                        className="px-2 py-1 text-[11px]"
+                      >
+                        Load Sanket (262)
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        onClick={() => void apiClient.unloadSanketModel().then(loadISL)}
+                        className="px-2 py-1 text-[11px]"
+                      >
+                        Unload
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {isl.sanket.last_error && (
+                  <p className="mt-1 text-[11px] text-amber-300">{isl.sanket.last_error}</p>
+                )}
+              </div>
+            )}
+            {isl?.isl_vision && (
+              <div className="mt-3 border-t border-[var(--border-subtle)] pt-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {isl.isl_vision.model_name} ({isl.isl_vision.version})
+                    </span>{' '}
+                    <Badge tone={isl.isl_vision.loaded ? 'success' : 'neutral'}>
+                      {isl.isl_vision.status}
+                    </Badge>
+                    {isl.isl_vision.last_prediction && (
+                      <span className="ml-2 font-mono-num text-[var(--text-secondary)]">
+                        {isl.isl_vision.last_prediction.letter} ·{' '}
+                        {(isl.isl_vision.last_prediction.confidence * 100).toFixed(1)}% ·{' '}
+                        {isl.isl_vision.last_prediction.inference_latency_ms} ms
+                      </span>
+                    )}
+                  </div>
+                  {!isl.isl_vision.loaded ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() =>
+                        void apiClient.loadISLVisionModel().then(loadISL).catch((e) =>
+                          setError(e instanceof Error ? e.message : 'ISL-Vision load failed'),
+                        )
+                      }
+                      className="px-2 py-1 text-[11px]"
+                    >
+                      Load A–Z model
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      onClick={() => void apiClient.unloadISLVisionModel().then(loadISL)}
+                      className="px-2 py-1 text-[11px]"
+                    >
+                      Unload A–Z model
+                    </Button>
+                  )}
+                </div>
+                {isl.isl_vision.last_error && (
+                  <p className="mt-1 text-[11px] text-amber-300">{isl.isl_vision.last_error}</p>
+                )}
+              </div>
+            )}
           </Card>
         </div>
 

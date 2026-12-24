@@ -207,6 +207,40 @@ export interface ISLState {
   }[];
   supported_geometric_letters?: string[];
   trained_models_loaded?: boolean;
+  sanket?: {
+    status: string;
+    loaded: boolean;
+    model_name: string;
+    version: string;
+    checkpoint_present: boolean;
+    device: string | null;
+    num_classes: number;
+    last_error: string | null;
+    last_prediction?: {
+      sign_label: string;
+      class_index: number;
+      confidence: number;
+      hand_status: string;
+      inference_latency_ms: number;
+      recognition_status: string;
+    } | null;
+  };
+  isl_vision?: {
+    status: string;
+    loaded: boolean;
+    model_name: string;
+    version: string;
+    checkpoint_path: string;
+    scaler_path: string;
+    last_error: string | null;
+    last_prediction?: {
+      letter: string;
+      confidence: number;
+      inference_latency_ms: number;
+      status: string;
+      hand_count: number;
+    } | null;
+  };
   vocabulary: ISLVocabItem[];
 }
 

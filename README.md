@@ -21,3 +21,20 @@
 ```
 
 See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for packaging, installer, and troubleshooting details.
+
+## Pretrained ISL Alphabet Model 1
+
+GestureAI includes the verified ISL-Vision A–Z checkpoint at
+`models/pretrained/isl/`. Install its runtime with
+`.\venv\Scripts\python.exe -m pip install -r requirements.txt`, launch the
+Command Center with `.\venv\Scripts\python.exe desktop_launcher.py`, enter ISL
+mode, and choose **Load A–Z model**. The camera integration uses the existing
+dual-hand MediaPipe tracker and displays the model status, stable prediction,
+confidence, and inference latency in the ISL workspace.
+
+The adapter follows the upstream 127-value contract: two-hand flag, Left then
+Right hand landmarks (21 x/y/z points each), `-1` for an absent hand, and the
+upstream StandardScaler. It returns `UNKNOWN` for no hands or confidence below
+0.55 and waits for three consistent results before displaying a letter. See
+`models/pretrained/isl/README.txt` for checkpoint source, architecture, and
+checksums.

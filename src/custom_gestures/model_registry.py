@@ -143,6 +143,52 @@ class ModelRegistry:
             return self.activate_model(artifact.model_id)
         return self.get_model(artifact.model_id)
 
+    def register_pretrained_model(
+        self,
+        *,
+        model_id: str,
+        model_name: str,
+        version: int,
+        gesture_type: str,
+        hand_mode: str,
+        classes: List[str],
+        dataset_ref: str,
+        algorithm: str,
+        model_path: str,
+        sha256: str,
+        compatibility: str,
+        metadata: Dict[str, Any],
+    ) -> ModelRecord:
+        """Register an external/pretrained model (e.g., Sanket ISL Transformer)."""
+        from datetime import datetime, timezone
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO model_registry (
+                    model_id, model_name, version, gesture_type, hand_mode,
+                    classes_json, dataset_ref, algorithm, trained_at,
+                    evaluation_json, model_path, sha256, compatibility, is_active
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                """,
+                (
+                    model_id,
+                    model_name,
+                    version,
+                    gesture_type,
+                    hand_mode,
+                    json.dumps(list(classes)),
+                    dataset_ref,
+                    algorithm,
+                    datetime.now(timezone.utc).isoformat(),
+                    json.dumps(metadata),
+                    model_path,
+                    sha256,
+                    compatibility,
+                ),
+            )
+        return self.get_model(model_id)
+
     def get_model(self, model_id: str) -> ModelRecord:
         """Fetch a registered model record by ID."""
         with self._connect() as conn:

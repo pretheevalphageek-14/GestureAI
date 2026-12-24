@@ -1,0 +1,12 @@
+{
+  "architecture": "SignTransformer",
+  "num_classes": 262,
+  "hidden_size": 128,
+  "num_layers": 2,
+  "num_heads": 4,
+  "num_landmarks": 75,
+  "num_coords": 3,
+  "pose_landmarks": 33,
+  "hand_landmarks": 21,
+  "max_seq_len": 48
+}

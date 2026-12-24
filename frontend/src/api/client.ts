@@ -121,6 +121,10 @@ export const apiClient = {
       method: 'DELETE',
     }),
   getISLState: () => request<ISLState>('/api/isl/state'),
+  loadSanketModel: () => request<{ status: string; loaded: boolean }>('/api/isl/sanket/load', { method: 'POST' }),
+  unloadSanketModel: () => request<{ status: string; loaded: boolean }>('/api/isl/sanket/unload', { method: 'POST' }),
+  loadISLVisionModel: () => request<{ status: string; loaded: boolean }>('/api/isl/vision/load', { method: 'POST' }),
+  unloadISLVisionModel: () => request<{ status: string; loaded: boolean }>('/api/isl/vision/unload', { method: 'POST' }),
   islAction: (
     action:
       | 'space'

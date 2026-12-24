@@ -23,7 +23,9 @@ from src.custom_gestures import (
     TrainingError,
 )
 from src.dashboard.app_state import CommandCenterService
+from src.isl.isl_vision_model import ISLVisionLoadError
 from src.gesture_os.os_core import GestureOSError
+from src.isl import SanketModelLoadError
 from src.platform import BackupError, get_runtime_paths
 
 
@@ -437,6 +439,36 @@ def create_app(service: Optional[CommandCenterService] = None) -> FastAPI:
             return svc.perform_isl_action(payload.action)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/isl/sanket/status")
+    def get_sanket_status() -> Dict[str, Any]:
+        return svc.sanket_loader.get_status()
+
+    @app.post("/api/isl/sanket/load")
+    def load_sanket_model() -> Dict[str, Any]:
+        try:
+            return svc.load_sanket_model()
+        except SanketModelLoadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/isl/sanket/unload")
+    def unload_sanket_model() -> Dict[str, Any]:
+        return svc.unload_sanket_model()
+
+    @app.get("/api/isl/vision/status")
+    def get_isl_vision_status() -> Dict[str, Any]:
+        return svc.isl_vision_model.get_status()
+
+    @app.post("/api/isl/vision/load")
+    def load_isl_vision_model() -> Dict[str, Any]:
+        try:
+            return svc.load_isl_vision_model()
+        except ISLVisionLoadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/isl/vision/unload")
+    def unload_isl_vision_model() -> Dict[str, Any]:
+        return svc.unload_isl_vision_model()
 
     # --- Module 7: Gesture OS Control Center ---
 

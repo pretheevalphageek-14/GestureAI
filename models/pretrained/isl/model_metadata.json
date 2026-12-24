@@ -1,0 +1,13 @@
+{
+  "model_name": "ISL-Vision alphabet FFNN",
+  "source_repository": "https://github.com/RecursiveByte/ISL-Vision",
+  "source_commit": "19adb570d188a43ecac5b88d9291cc4ce6a1195b",
+  "license": "MIT (as stated in upstream README)",
+  "checkpoint_filename": "isl_vision_alphabet.keras",
+  "checkpoint_sha256": "0b773aFA84FBE1163629463FB03226D72CA5B46B842245A1EEB9359E9BCC8C18",
+  "scaler_filename": "isl_vision_scaler.pkl",
+  "scaler_sha256": "38e36a37048bb305ada6b5b4591506ADFB1484F73D9F2781274073B4097F1C58",
+  "input_shape": [null, 127],
+  "output_classes": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"],
+  "feature_spec": "two-hand flag; then first detected hand's 21 MediaPipe x,y,z landmarks; then second hand's 21 x,y,z landmarks; hands sorted Left then Right; absent slots use -1; StandardScaler fitted upstream"
+}

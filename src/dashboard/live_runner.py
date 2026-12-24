@@ -284,6 +284,32 @@ class LiveVisionRunner:
                         payload = self._service.isl_pipeline.process_frame(
                             tracked_frame, timestamp=ts
                         )
+                        if self._service.sanket_loader.is_loaded:
+                            sanket_pred = self._service.sanket_engine.process_bgr_frame(frame)
+                            if sanket_pred.recognition_status == "PREDICTED":
+                                self._service.record_isl_prediction(
+                                    label=sanket_pred.sign_label,
+                                    confidence=sanket_pred.confidence,
+                                    hands_detected=len(tracked_frame.hands),
+                                    detected_hand=sanket_pred.hand_status,
+                                    category="sanket_isl_262",
+                                )
+                        if self._service.isl_vision_model.is_loaded:
+                            alphabet_pred = self._service.isl_vision_model.predict(tracked_frame)
+                            self._service.isl_vision_last_prediction = alphabet_pred
+                            self._service.isl_live_sign = alphabet_pred.letter.lower()
+                            self._service.isl_live_confidence = alphabet_pred.confidence
+                            if alphabet_pred.status == "PREDICTED":
+                                self._service.record_isl_prediction(
+                                    label=alphabet_pred.letter,
+                                    confidence=alphabet_pred.confidence,
+                                    hands_detected=alphabet_pred.hand_count,
+                                    detected_hand=(
+                                        "Both" if alphabet_pred.hand_count == 2
+                                        else tracked_frame.hands[0].handedness
+                                    ),
+                                    category="isl_vision_alphabet",
+                                )
                         annotated = self._service.isl_pipeline.render_frame(
                             frame, tracked_frame, payload, fps=fps
                         )
