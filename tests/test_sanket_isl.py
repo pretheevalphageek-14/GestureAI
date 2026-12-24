@@ -19,6 +19,8 @@ from src.isl import (
 )
 from src.platform.security import sha256_file
 
+_REAL_SANKET_CKPT = Path("models/pretrained/isl_sanket/transformer-frame-step6-seed2.pt")
+
 
 class TestSanketISLIntegration(unittest.TestCase):
     """Tests for Modules 4-9 of the Sanket ISL Transformer integration."""
@@ -131,6 +133,15 @@ class TestSanketISLIntegration(unittest.TestCase):
                 metadata={"license": "AGPL-3.0-only / CC-BY-4.0"},
             )
             self.assertEqual(len(rec.classes), 262)
+
+    @unittest.skipUnless(
+        _REAL_SANKET_CKPT.exists(),
+        "Official Sanket v0.4.0 checkpoint transformer-frame-step6-seed2.pt is missing (upstream GitHub v0.4.0 release returned HTTP 404).",
+    )
+    def test_real_sanket_checkpoint_loads_and_matches_golden(self) -> None:
+        loader = SanketModelLoader()
+        bundle = loader.load(device="cpu", verify_checksum=True)
+        self.assertEqual(len(bundle.labels), 262)
 
 
 if __name__ == "__main__":
