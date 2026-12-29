@@ -1,0 +1,46 @@
+{
+  "cameras": [
+    {
+      "city": "istanbul",
+      "display_name": "Istanbul",
+      "stream_url": "",
+      "provider": "youtube",
+      "embed_url": "",
+      "enabled": true,
+      "metadata": {
+        "lat": 41.0082,
+        "lng": 28.9784,
+        "country": "Turkey",
+        "note": "Set embed_url to a public embeddable YouTube live stream URL (https://www.youtube.com/embed/...)."
+      }
+    },
+    {
+      "city": "helsinki",
+      "display_name": "Helsinki",
+      "stream_url": "",
+      "provider": "youtube",
+      "embed_url": "",
+      "enabled": true,
+      "metadata": {
+        "lat": 60.1699,
+        "lng": 24.9384,
+        "country": "Finland",
+        "note": "Set embed_url to a public embeddable YouTube live stream URL (https://www.youtube.com/embed/...)."
+      }
+    },
+    {
+      "city": "tokyo",
+      "display_name": "Tokyo",
+      "stream_url": "",
+      "provider": "youtube",
+      "embed_url": "",
+      "enabled": true,
+      "metadata": {
+        "lat": 35.6762,
+        "lng": 139.6503,
+        "country": "Japan",
+        "note": "Set embed_url to a public embeddable YouTube live stream URL (https://www.youtube.com/embed/...)."
+      }
+    }
+  ]
+}

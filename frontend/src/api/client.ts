@@ -415,4 +415,21 @@ export const apiClient = {
         body: JSON.stringify({ transcript }),
       }
     ),
+  getHoloCameras: () =>
+    request<{
+      cameras: Array<{
+        city: string;
+        display_name: string;
+        stream_url: string;
+        provider: string;
+        embed_url: string;
+        enabled: boolean;
+        metadata: { lat?: number; lng?: number; country?: string; note?: string };
+      }>;
+    }>('/api/holodesk/cameras'),
+  updateHoloCameras: (cameras: Array<Record<string, unknown>>) =>
+    request<{ cameras: Array<Record<string, unknown>> }>('/api/holodesk/cameras', {
+      method: 'PUT',
+      body: JSON.stringify({ cameras }),
+    }),
 };

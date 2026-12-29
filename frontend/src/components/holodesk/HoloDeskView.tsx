@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Layers, Mic, MicOff, Power, RotateCcw, ShieldAlert, Sparkles } from 'lucide-react';
+import { Camera, Globe2, Layers, Mic, MicOff, Power, RotateCcw, ShieldAlert, Sparkles } from 'lucide-react';
 import { apiClient, buildStreamUrl } from '../../api/client';
 import type { SystemStatus } from '../../types/system';
 import { Button } from '../ui/Primitives';
+import { HoloCameraPanel, type CityCameraFeed } from './HoloCameraPanel';
 import { HoloCursor } from './HoloCursor';
+import { HoloGlobePanel } from './HoloGlobePanel';
 import { HoloWindow } from './HoloWindow';
 import { useHandTracking } from './useHandTracking';
 import {
@@ -39,6 +41,67 @@ export const HoloDeskView: React.FC<HoloDeskViewProps> = ({
     mic_status: 'DISABLED',
     last_error: null,
   });
+  const [cameras, setCameras] = useState<CityCameraFeed[]>([]);
+
+  const openCityCameraWindow = (city: string) => {
+    const id = `win-cam-${city.toLowerCase()}`;
+    setWindows((prev) => {
+      if (prev.some((w) => w.id === id)) {
+        return bringWindowToFront(prev, id);
+      }
+      const maxZ = prev.reduce((m, w) => Math.max(m, w.zIndex), 0);
+      return [
+        ...prev,
+        {
+          id,
+          title: `CAM // ${city.toUpperCase()}`,
+          kind: 'camera',
+          x: 80 + (prev.length % 3) * 45,
+          y: 120 + (prev.length % 3) * 35,
+          width: 380,
+          height: 270,
+          zIndex: maxZ + 1,
+          minimized: false,
+          maximized: false,
+          meta: { city: city.toLowerCase() },
+        },
+      ];
+    });
+    setMachine((m) => ({ ...m, activeWindowId: id }));
+  };
+
+  const openGlobeWindow = () => {
+    const id = 'win-globe';
+    setWindows((prev) => {
+      if (prev.some((w) => w.id === id)) {
+        return bringWindowToFront(prev, id);
+      }
+      const maxZ = prev.reduce((m, w) => Math.max(m, w.zIndex), 0);
+      return [
+        ...prev,
+        {
+          id,
+          title: 'GLOBAL TELEMETRY GLOBE',
+          kind: 'globe',
+          x: 420,
+          y: 330,
+          width: 400,
+          height: 310,
+          zIndex: maxZ + 1,
+          minimized: false,
+          maximized: false,
+        },
+      ];
+    });
+    setMachine((m) => ({ ...m, activeWindowId: id }));
+  };
+
+  useEffect(() => {
+    void apiClient
+      .getHoloCameras()
+      .then((res) => setCameras(res.cameras))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const syncHolo = () => {
@@ -47,6 +110,15 @@ export const HoloDeskView: React.FC<HoloDeskViewProps> = ({
         .then((res) => {
           setHoloState(res.holo_state);
           setMicState(res.mic);
+          for (const act of res.pending_actions ?? []) {
+            if (act.action === 'open_camera' && act.target) {
+              openCityCameraWindow(act.target);
+            } else if (act.action === 'show_globe') {
+              openGlobeWindow();
+            } else if (act.action === 'close_all') {
+              setWindows([]);
+            }
+          }
         })
         .catch(() => undefined);
     };
@@ -309,12 +381,47 @@ export const HoloDeskView: React.FC<HoloDeskViewProps> = ({
               <div>Sequence: #{handState.frame?.sequence ?? 0}</div>
             </div>
           )}
+          {win.kind === 'camera' && (
+            <HoloCameraPanel
+              city={String(win.meta?.city ?? 'istanbul')}
+              camera={
+                cameras.find((c) => c.city === String(win.meta?.city ?? '').toLowerCase()) ?? null
+              }
+              onSaveEmbedUrl={async (city, embedUrl) => {
+                const updated = cameras.map((c) =>
+                  c.city === city ? { ...c, embed_url: embedUrl, enabled: true } : c
+                );
+                await apiClient.updateHoloCameras(updated.map((c) => ({ ...c })));
+                setCameras(updated);
+              }}
+            />
+          )}
+          {win.kind === 'globe' && (
+            <HoloGlobePanel cameras={cameras} onSelectCity={openCityCameraWindow} />
+          )}
         </HoloWindow>
       ))}
 
       {/* Bottom Dock */}
       <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-cyan-400/30 bg-slate-950/80 px-4 py-1.5 backdrop-blur-md">
         <Layers className="h-3.5 w-3.5 text-cyan-300" />
+        <button
+          type="button"
+          onClick={openGlobeWindow}
+          className="inline-flex items-center gap-1 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-0.5 font-mono text-[10px] text-cyan-200 hover:bg-cyan-500/30"
+        >
+          <Globe2 className="h-3 w-3" /> Globe
+        </button>
+        {['istanbul', 'helsinki', 'tokyo'].map((city) => (
+          <button
+            key={city}
+            type="button"
+            onClick={() => openCityCameraWindow(city)}
+            className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] uppercase text-sky-200 hover:bg-sky-500/25"
+          >
+            +{city}
+          </button>
+        ))}
         {windows.map((w) => (
           <button
             key={w.id}

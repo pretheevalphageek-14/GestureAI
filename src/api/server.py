@@ -33,6 +33,7 @@ from src.gesture_os.gesture_wheel import (
 from src.gesture_os.mode_manager import InteractionMode
 from src.gesture_os.os_core import GestureOSError
 from src.isl import SanketModelLoadError
+from src.platform.cameras import CameraFeedConfig, load_cameras_config, save_cameras_config
 from src.platform import BackupError, LaunchAuthManager, SecurityConfig, get_runtime_paths
 
 
@@ -799,6 +800,25 @@ def create_app(
     def process_holodesk_voice_command(payload: Dict[str, Any]) -> Dict[str, Any]:
         transcript = str(payload.get("transcript", ""))
         return svc.voice_assistant.process_transcript(transcript)
+
+    # --- Holo Desk Phase 5: Live City Cameras ---
+
+    @app.get("/api/holodesk/cameras")
+    def get_holodesk_cameras() -> Dict[str, Any]:
+        try:
+            cams = load_cameras_config()
+            return {"cameras": [asdict(c) for c in cams]}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/holodesk/cameras")
+    def update_holodesk_cameras(payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            items = [CameraFeedConfig(**c) for c in payload.get("cameras", [])]
+            saved = save_cameras_config(items)
+            return {"cameras": saved}
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # --- Module 8: Analytics & Performance ---
 
