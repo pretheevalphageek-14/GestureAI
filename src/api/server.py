@@ -909,6 +909,39 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.websocket("/ws/hands")
+    async def hands_ws(websocket: WebSocket) -> None:
+        raw_host = websocket.headers.get("host")
+        raw_origin = websocket.headers.get("origin")
+        token = auth.extract_token_from_headers_and_query(
+            websocket.headers.get("authorization"),
+            websocket.headers.get("x-gestureai-token"),
+            websocket.query_params.get("token"),
+        )
+        if (
+            not auth.is_valid_host(raw_host)
+            or not auth.is_valid_origin(raw_origin, raw_host)
+            or not auth.verify_token(token)
+        ):
+            await websocket.close(code=1008)
+            return
+
+        await websocket.accept()
+        loop = asyncio.get_running_loop()
+        q = svc.register_hands_subscriber(loop)
+        try:
+            await websocket.send_json(svc.get_latest_hands_snapshot())
+            while True:
+                try:
+                    snapshot = await asyncio.wait_for(q.get(), timeout=1.0)
+                    await websocket.send_json(snapshot)
+                except asyncio.TimeoutError:
+                    await websocket.send_json(svc.get_latest_hands_snapshot())
+        except WebSocketDisconnect:
+            return
+        finally:
+            svc.unregister_hands_subscriber(loop, q)
+
     @app.websocket("/ws/telemetry")
     async def telemetry_ws(websocket: WebSocket) -> None:
         raw_host = websocket.headers.get("host")

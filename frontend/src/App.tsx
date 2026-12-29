@@ -3,6 +3,7 @@ import { apiClient, setLaunchToken } from './api/client';
 import { AnalyticsView } from './components/analytics/AnalyticsView';
 import { OverviewDashboard } from './components/dashboard/OverviewDashboard';
 import { GestureOSView } from './components/gesture-os/GestureOSView';
+import { HoloDeskView } from './components/holodesk/HoloDeskView';
 import { IntelligenceView } from './components/intelligence/IntelligenceView';
 import { ISLWorkspaceView } from './components/isl/ISLWorkspaceView';
 import { DynamicBackdrop } from './components/layout/DynamicBackdrop';
@@ -19,6 +20,7 @@ import type { NavRoute, NotificationItem, RecognitionMode, SystemStatus } from '
 
 const ROUTE_TITLES: Record<NavRoute, string> = {
   overview: 'Command Center Overview',
+  'holo-desk': 'JARVIS Holo Desk',
   live: 'Live Gesture Recognition',
   studio: 'Custom Gesture Studio',
   models: 'Models & Training',
@@ -160,6 +162,12 @@ export function App() {
               onSwitchMode={handleSwitchMode}
               onClearNotifications={handleClearNotifications}
               onNavigate={setRoute}
+            />
+          ) : route === 'holo-desk' && status ? (
+            <HoloDeskView
+              status={status}
+              onRefreshSystem={refresh}
+              onEmergencyStop={handleEmergencyStop}
             />
           ) : route === 'live' && status ? (
             <LiveRecognitionView status={status} onRefresh={refresh} />

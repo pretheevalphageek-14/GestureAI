@@ -24,6 +24,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="h-4 w-4" /> },
+  { id: 'holo-desk', label: 'Holo Desk', icon: <Sparkles className="h-4 w-4" /> },
   { id: 'live', label: 'Live Recognition', icon: <Activity className="h-4 w-4" /> },
   { id: 'studio', label: 'Gesture Studio', icon: <Sparkles className="h-4 w-4" /> },
   { id: 'models', label: 'Models & Training', icon: <Cpu className="h-4 w-4" /> },

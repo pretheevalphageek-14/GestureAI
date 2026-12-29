@@ -1,5 +1,6 @@
 export type NavRoute =
   | 'overview'
+  | 'holo-desk'
   | 'live'
   | 'studio'
   | 'models'
@@ -10,7 +11,7 @@ export type NavRoute =
   | 'profiles'
   | 'settings';
 
-export type RecognitionMode = 'recognition' | 'studio' | 'isl' | 'gesture_os';
+export type RecognitionMode = 'recognition' | 'studio' | 'isl' | 'gesture_os' | 'holo_desk';
 
 export interface HandSummary {
   detected: boolean;

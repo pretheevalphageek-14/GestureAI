@@ -332,6 +332,16 @@ class LiveVisionRunner:
                             ),
                             category=payload.category,
                         )
+                        self._service.publish_hands_frame(
+                            tracked_frame,
+                            timestamp=ts,
+                            tracking_status="TRACKING" if tracked_frame.hands else "NO_HANDS",
+                            frame_width=frame.shape[1],
+                            frame_height=frame.shape[0],
+                            left_gesture=left_payload["gesture"],
+                            right_gesture=right_payload["gesture"],
+                            primary_gesture=primary_gesture,
+                        )
                         self._service.record_telemetry(
                             fps=fps,
                             latency_ms=latency_ms,
@@ -350,9 +360,10 @@ class LiveVisionRunner:
                         optimized_output = optimizer.optimize(intelligent.output)
                         stabilized = smoother.smooth(optimized_output)
                         action_manager.process_output(stabilized)
-                        if self._service.gesture_os.dispatcher.state in (
-                            OSExecutionState.ACTIVE,
-                            OSExecutionState.PAUSED,
+                        if (
+                            self._service.active_mode != "holo_desk"
+                            and self._service.gesture_os.dispatcher.state
+                            in (OSExecutionState.ACTIVE, OSExecutionState.PAUSED)
                         ):
                             os_report = self._service.gesture_os.process_frame(stabilized, tracked_frame)
                             self._service.last_os_report = {
@@ -428,6 +439,16 @@ class LiveVisionRunner:
                                 if left_payload["gesture"] not in ("none", "unknown")
                                 else right_payload["gesture"]
                             )
+                        )
+                        self._service.publish_hands_frame(
+                            tracked_frame,
+                            timestamp=ts,
+                            tracking_status="TRACKING" if tracked_frame.hands else "NO_HANDS",
+                            frame_width=frame.shape[1],
+                            frame_height=frame.shape[0],
+                            left_gesture=left_payload["gesture"],
+                            right_gesture=right_payload["gesture"],
+                            primary_gesture=primary_gesture,
                         )
                         self._service.record_telemetry(
                             fps=fps,

@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import math
 import os
 import sys
+import threading
+import time
 import uuid
 from collections import deque
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
 from config.settings import AppConfig, DEFAULT_CONFIG, build_runtime_config
 from src.custom_gestures import (
@@ -194,21 +198,160 @@ class CommandCenterService:
             "contextual_shortcut": None,
         }
         self.last_conflicts: List[Dict[str, Any]] = []
+        self._hands_lock = threading.Lock()
+        self._hands_seq: int = 0
+        self._hands_subscribers: Set[Tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = set()
+        self._latest_hands_snapshot: Dict[str, Any] = {
+            "sequence": 0,
+            "timestamp": time.time(),
+            "tracking_status": "STOPPED",
+            "frame_width": self.config.camera.width,
+            "frame_height": self.config.camera.height,
+            "mirrored": self.config.camera.mirror,
+            "left_hand": None,
+            "right_hand": None,
+            "hands": [],
+            "gesture": "none",
+            "emergency_stopped": False,
+        }
         self.add_notification(
             "info",
             "Command Center Ready",
             f"GestureAI {self.config.version} initialized. Camera idle.",
         )
 
-    VALID_MODES = ("recognition", "studio", "isl", "gesture_os")
+    VALID_MODES = ("recognition", "studio", "isl", "gesture_os", "holo_desk")
 
     def set_active_mode(self, mode: str) -> Dict[str, str]:
         """Switch active Command Center mode and log a real activity entry."""
         if mode not in self.VALID_MODES:
             raise ValueError(f"Unsupported mode '{mode}'. Must be one of {self.VALID_MODES}.")
+        prev = self.active_mode
         self.active_mode = mode
+        if mode == "holo_desk":
+            self.gesture_os.cursor_control_enabled = False
+        elif prev == "holo_desk":
+            self.gesture_os.cursor_control_enabled = True
         self.add_notification("info", "Mode Changed", f"Active recognition mode set to '{mode}'.")
         return {"active_mode": self.active_mode}
+
+    def register_hands_subscriber(
+        self, loop: asyncio.AbstractEventLoop
+    ) -> asyncio.Queue:
+        """Register a bounded latest-state queue (maxsize=1) for a /ws/hands client."""
+        q: asyncio.Queue = asyncio.Queue(maxsize=1)
+        with self._hands_lock:
+            self._hands_subscribers.add((loop, q))
+        return q
+
+    def unregister_hands_subscriber(
+        self, loop: asyncio.AbstractEventLoop, q: asyncio.Queue
+    ) -> None:
+        with self._hands_lock:
+            self._hands_subscribers.discard((loop, q))
+
+    def get_latest_hands_snapshot(self) -> Dict[str, Any]:
+        with self._hands_lock:
+            return dict(self._latest_hands_snapshot)
+
+    @staticmethod
+    def _serialize_tracked_hand(
+        hand: Any, gesture: str = "none", pinch_threshold: float = 0.28
+    ) -> Dict[str, Any]:
+        lms = []
+        for pt in hand.landmarks:
+            lms.append(
+                {
+                    "x": round(max(0.0, min(1.0, float(pt.x))), 5),
+                    "y": round(max(0.0, min(1.0, float(pt.y))), 5),
+                    "z": round(float(pt.z), 5),
+                }
+            )
+        thumb = lms[4]
+        index_tip = lms[8]
+        wrist = lms[0]
+        mcp = lms[9]
+        palm = math.hypot(mcp["x"] - wrist["x"], mcp["y"] - wrist["y"]) or 1e-6
+        pinch_dist = math.hypot(thumb["x"] - index_tip["x"], thumb["y"] - index_tip["y"]) / palm
+        is_pinch = bool(gesture == "pinch" or pinch_dist <= pinch_threshold)
+        return {
+            "detected": True,
+            "handedness": hand.handedness,
+            "confidence": round(max(0.0, min(1.0, float(hand.confidence))), 4),
+            "gesture": gesture,
+            "pinch": is_pinch,
+            "pinch_distance": round(float(pinch_dist), 4),
+            "index_tip": index_tip,
+            "landmarks": lms,
+        }
+
+    @staticmethod
+    def _push_latest_nonblocking(q: asyncio.Queue, payload: Dict[str, Any]) -> None:
+        if q.full():
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+        try:
+            q.put_nowait(payload)
+        except asyncio.QueueFull:
+            pass
+
+    def publish_hands_frame(
+        self,
+        tracked_frame: Any,
+        *,
+        timestamp: float,
+        tracking_status: str,
+        frame_width: int,
+        frame_height: int,
+        left_gesture: str = "none",
+        right_gesture: str = "none",
+        primary_gesture: str = "none",
+    ) -> Dict[str, Any]:
+        """Publish latest dual-hand tracking state without blocking camera processing."""
+        left_payload = None
+        right_payload = None
+        hands_list: List[Dict[str, Any]] = []
+
+        if tracked_frame is not None and getattr(tracked_frame, "hands", None):
+            pinch_thr = self.gesture_os.click.config.pinch_threshold
+            for h in tracked_frame.hands:
+                g = left_gesture if h.handedness == "Left" else right_gesture
+                serialized = self._serialize_tracked_hand(
+                    h, gesture=g, pinch_threshold=pinch_thr
+                )
+                hands_list.append(serialized)
+                if h.handedness == "Left":
+                    left_payload = serialized
+                elif h.handedness == "Right":
+                    right_payload = serialized
+
+        with self._hands_lock:
+            self._hands_seq += 1
+            snapshot: Dict[str, Any] = {
+                "sequence": self._hands_seq,
+                "timestamp": float(timestamp),
+                "tracking_status": tracking_status,
+                "frame_width": int(frame_width),
+                "frame_height": int(frame_height),
+                "mirrored": bool(self.config.camera.mirror),
+                "left_hand": left_payload,
+                "right_hand": right_payload,
+                "hands": hands_list,
+                "gesture": primary_gesture,
+                "emergency_stopped": self.gesture_os.dispatcher.state.value == "emergency_stopped",
+            }
+            self._latest_hands_snapshot = snapshot
+            subs = list(self._hands_subscribers)
+
+        for loop, q in subs:
+            try:
+                if not loop.is_closed():
+                    loop.call_soon_threadsafe(self._push_latest_nonblocking, q, snapshot)
+            except RuntimeError:
+                pass
+        return snapshot
 
     def record_telemetry(
         self,
