@@ -61,7 +61,7 @@ from src.platform import (
     validate_backup_archive,
 )
 from src.platform.auto_lock import AutoLockController
-from src.voice import ClapDetector
+from src.voice import ClapDetector, VoskVoiceAssistant
 
 
 @dataclass(frozen=True)
@@ -123,6 +123,10 @@ class CommandCenterService:
         self.holo_state: str = "asleep"  # "asleep", "booting", "awake"
         self.holo_boot_until: float = 0.0
         self.clap_detector = ClapDetector(on_double_clap=self.trigger_holo_wake)
+        self.voice_assistant = VoskVoiceAssistant(
+            tts=self.isl_pipeline.tts,
+            is_awake_fn=lambda: self.get_holodesk_state_raw() == "awake",
+        )
         self.last_os_report: Optional[Dict[str, Any]] = None
         self.os_last_error: Optional[str] = None
 
@@ -1099,7 +1103,7 @@ class CommandCenterService:
         self.holo_state = "booting"
         self.holo_boot_until = time.monotonic() + 1.4
         try:
-            self.isl_pipeline.tts.speak_confirmed_text("Holo Desk online. Voice commands ready.")
+            self.isl_pipeline.tts.speak("Holo Desk online. Voice commands ready.", is_confirmed=True)
         except Exception:
             pass
         self.add_notification("success", "Holo Desk Activated", "Double-clap wake sequence initiated.")
@@ -1110,10 +1114,16 @@ class CommandCenterService:
         self.holo_boot_until = 0.0
         return self.get_holodesk_state()
 
-    def get_holodesk_state(self) -> Dict[str, Any]:
+    def get_holodesk_state_raw(self) -> str:
         if self.holo_state == "booting" and time.monotonic() >= self.holo_boot_until:
             self.holo_state = "awake"
+        return self.holo_state
+
+    def get_holodesk_state(self) -> Dict[str, Any]:
+        self.get_holodesk_state_raw()
         return {
             "holo_state": self.holo_state,
             "mic": self.clap_detector.get_state(),
+            "voice": self.voice_assistant.get_state(),
+            "pending_actions": self.voice_assistant.drain_ui_actions(),
         }

@@ -780,7 +780,25 @@ def create_app(
 
     @app.post("/api/holodesk/sleep")
     def sleep_holodesk() -> Dict[str, Any]:
+        svc.voice_assistant.disable()
         return svc.sleep_holo_desk()
+
+    @app.get("/api/holodesk/voice/state")
+    def get_holodesk_voice_state() -> Dict[str, Any]:
+        return svc.voice_assistant.get_state()
+
+    @app.post("/api/holodesk/voice/enable")
+    def enable_holodesk_voice() -> Dict[str, Any]:
+        return svc.voice_assistant.enable()
+
+    @app.post("/api/holodesk/voice/disable")
+    def disable_holodesk_voice() -> Dict[str, Any]:
+        return svc.voice_assistant.disable()
+
+    @app.post("/api/holodesk/voice/command")
+    def process_holodesk_voice_command(payload: Dict[str, Any]) -> Dict[str, Any]:
+        transcript = str(payload.get("transcript", ""))
+        return svc.voice_assistant.process_transcript(transcript)
 
     # --- Module 8: Analytics & Performance ---
 

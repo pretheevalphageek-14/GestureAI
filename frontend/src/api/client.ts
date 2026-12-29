@@ -385,6 +385,15 @@ export const apiClient = {
     request<{
       holo_state: 'asleep' | 'booting' | 'awake';
       mic: { enabled: boolean; mic_status: string; last_error: string | null; wake_count: number };
+      voice: {
+        enabled: boolean;
+        model_loaded: boolean;
+        mic_status: string;
+        last_error: string | null;
+        last_transcript: string;
+        last_response: string;
+      };
+      pending_actions: Array<{ action: string; target: string | null; timestamp: number }>;
     }>('/api/holodesk/state'),
   setHoloDeskMic: (enabled: boolean) =>
     request<{
@@ -396,4 +405,14 @@ export const apiClient = {
     }),
   wakeHoloDesk: () => request<{ holo_state: 'asleep' | 'booting' | 'awake' }>('/api/holodesk/wake', { method: 'POST' }),
   sleepHoloDesk: () => request<{ holo_state: 'asleep' | 'booting' | 'awake' }>('/api/holodesk/sleep', { method: 'POST' }),
+  enableHoloVoice: () => request('/api/holodesk/voice/enable', { method: 'POST' }),
+  disableHoloVoice: () => request('/api/holodesk/voice/disable', { method: 'POST' }),
+  sendHoloVoiceCommand: (transcript: string) =>
+    request<{ executed: boolean; reason: string; intent: string | null; target?: string; spoken_response?: string }>(
+      '/api/holodesk/voice/command',
+      {
+        method: 'POST',
+        body: JSON.stringify({ transcript }),
+      }
+    ),
 };
