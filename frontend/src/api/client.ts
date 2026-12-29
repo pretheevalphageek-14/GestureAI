@@ -432,4 +432,26 @@ export const apiClient = {
       method: 'PUT',
       body: JSON.stringify({ cameras }),
     }),
+  getHoloSystemMonitor: () =>
+    request<{
+      cpu_percent: number;
+      ram_percent: number;
+      ram_used_gb: number;
+      ram_total_gb: number;
+      process_memory_mb: number;
+      gpu: {
+        available: boolean;
+        name: string | null;
+        utilization_pct: number | null;
+        memory_used_mb: number | null;
+        memory_total_mb: number | null;
+        temperature_c: number | null;
+        reason: string | null;
+      };
+      high_alert_active: boolean;
+      camera_status: string;
+      tracking_status: string;
+      voice_status: string;
+      holo_state: string;
+    }>('/api/holodesk/system-monitor'),
 };

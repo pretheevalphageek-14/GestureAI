@@ -38,3 +38,21 @@ upstream StandardScaler. It returns `UNKNOWN` for no hands or confidence below
 0.55 and waits for three consistent results before displaying a letter. See
 `models/pretrained/isl/README.txt` for checkpoint source, architecture, and
 checksums.
+
+
+## Holo Desk Environment
+
+### Setup & Dependencies
+- **Python**: `pip install -r requirements.txt` (includes `sounddevice`, `vosk`, `psutil`, `nvidia-ml-py`).
+- **Frontend**: `cd frontend && npm install && npm run build` (includes `react-globe.gl` and `three`).
+- **Vosk Offline Model**: Download a Vosk English model (e.g. `vosk-model-small-en-us-0.15`) and extract it to `models/vosk-model-small-en-us-0.15/`.
+- **City Cameras**: Edit `config/cameras.json` with public embeddable YouTube live stream URLs (`https://www.youtube.com/embed/...`) for `istanbul`, `helsinki`, and `tokyo`.
+- **Microphone Permissions**: Enable Windows microphone access for Python/desktop apps; toggle **Mic On / Off** explicitly in the Holo Desk HUD.
+- **GPU Monitoring**: Uses `nvidia-ml-py` (`pynvml`). If no NVIDIA GPU or driver is present, GPU monitoring degrades gracefully to `N/A`.
+
+### Supported Gestures & Voice Commands
+- **1-Hand Pinch**: Grab and drag floating holographic windows.
+- **2-Hand Pinch**: Resize the active holographic window.
+- **Swipe Left/Right**: Close the active holographic window.
+- **Double Clap**: Wakes Holo Desk when Mic is enabled.
+- **Voice Commands (when awake)**: `"Open cameras in Istanbul"`, `"Open cameras in Helsinki"`, `"Open cameras in Tokyo"`, `"Show globe"`, `"Close all"`.

@@ -163,6 +163,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         yield
+        svc.shutdown_services()
         auth.invalidate()
 
     app = FastAPI(
@@ -819,6 +820,12 @@ def create_app(
             return {"cameras": saved}
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # --- Holo Desk Phase 6: System Monitoring ---
+
+    @app.get("/api/holodesk/system-monitor")
+    def get_holodesk_system_monitor() -> Dict[str, Any]:
+        return svc.get_holodesk_system_monitor()
 
     # --- Module 8: Analytics & Performance ---
 

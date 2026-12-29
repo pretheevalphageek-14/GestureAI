@@ -61,6 +61,7 @@ from src.platform import (
     validate_backup_archive,
 )
 from src.platform.auto_lock import AutoLockController
+from src.platform.system_monitor import SystemMonitor
 from src.voice import ClapDetector, VoskVoiceAssistant
 
 
@@ -127,6 +128,7 @@ class CommandCenterService:
             tts=self.isl_pipeline.tts,
             is_awake_fn=lambda: self.get_holodesk_state_raw() == "awake",
         )
+        self.system_monitor = SystemMonitor(tts=self.isl_pipeline.tts)
         self.last_os_report: Optional[Dict[str, Any]] = None
         self.os_last_error: Optional[str] = None
 
@@ -1127,3 +1129,20 @@ class CommandCenterService:
             "voice": self.voice_assistant.get_state(),
             "pending_actions": self.voice_assistant.drain_ui_actions(),
         }
+
+    def get_holodesk_system_monitor(self) -> Dict[str, Any]:
+        metrics = self.system_monitor.sample()
+        hands_snap = self.get_latest_hands_snapshot()
+        return {
+            **metrics,
+            "camera_status": self.camera_status,
+            "tracking_status": hands_snap.get("tracking_status", "STOPPED"),
+            "voice_status": self.voice_assistant.mic_status,
+            "holo_state": self.get_holodesk_state_raw(),
+        }
+
+    def shutdown_services(self) -> None:
+        self.clap_detector.disable()
+        self.voice_assistant.disable()
+        self.system_monitor.shutdown()
+        self.live_runner.stop()

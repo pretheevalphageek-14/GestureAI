@@ -6,6 +6,7 @@ import { Button } from '../ui/Primitives';
 import { HoloCameraPanel, type CityCameraFeed } from './HoloCameraPanel';
 import { HoloCursor } from './HoloCursor';
 import { HoloGlobePanel } from './HoloGlobePanel';
+import { HoloMonitorPanel } from './HoloMonitorPanel';
 import { HoloWindow } from './HoloWindow';
 import { useHandTracking } from './useHandTracking';
 import {
@@ -87,6 +88,32 @@ export const HoloDeskView: React.FC<HoloDeskViewProps> = ({
           y: 330,
           width: 400,
           height: 310,
+          zIndex: maxZ + 1,
+          minimized: false,
+          maximized: false,
+        },
+      ];
+    });
+    setMachine((m) => ({ ...m, activeWindowId: id }));
+  };
+
+  const openMonitorWindow = () => {
+    const id = 'win-monitor';
+    setWindows((prev) => {
+      if (prev.some((w) => w.id === id)) {
+        return bringWindowToFront(prev, id);
+      }
+      const maxZ = prev.reduce((m, w) => Math.max(m, w.zIndex), 0);
+      return [
+        ...prev,
+        {
+          id,
+          title: 'SYSTEM MONITOR',
+          kind: 'monitor',
+          x: 40,
+          y: 330,
+          width: 340,
+          height: 270,
           zIndex: maxZ + 1,
           minimized: false,
           maximized: false,
@@ -399,12 +426,22 @@ export const HoloDeskView: React.FC<HoloDeskViewProps> = ({
           {win.kind === 'globe' && (
             <HoloGlobePanel cameras={cameras} onSelectCity={openCityCameraWindow} />
           )}
+          {win.kind === 'monitor' && (
+            <HoloMonitorPanel wsStatus={handState.connectionStatus} />
+          )}
         </HoloWindow>
       ))}
 
       {/* Bottom Dock */}
       <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-cyan-400/30 bg-slate-950/80 px-4 py-1.5 backdrop-blur-md">
         <Layers className="h-3.5 w-3.5 text-cyan-300" />
+        <button
+          type="button"
+          onClick={openMonitorWindow}
+          className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-0.5 font-mono text-[10px] text-cyan-200 hover:bg-cyan-500/30"
+        >
+          Sys Monitor
+        </button>
         <button
           type="button"
           onClick={openGlobeWindow}
