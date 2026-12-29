@@ -759,6 +759,29 @@ def create_app(
         svc.auto_lock.cancel_countdown("manual_cancel")
         return svc.auto_lock.get_state()
 
+    # --- Holo Desk Phase 3: Clap Wake-Up & Mic Controls ---
+
+    @app.get("/api/holodesk/state")
+    def get_holodesk_state() -> Dict[str, Any]:
+        return svc.get_holodesk_state()
+
+    @app.post("/api/holodesk/mic")
+    def set_holodesk_mic(payload: Dict[str, Any]) -> Dict[str, Any]:
+        enabled = bool(payload.get("enabled", False))
+        if enabled:
+            svc.clap_detector.enable()
+        else:
+            svc.clap_detector.disable()
+        return svc.get_holodesk_state()
+
+    @app.post("/api/holodesk/wake")
+    def wake_holodesk() -> Dict[str, Any]:
+        return svc.trigger_holo_wake()
+
+    @app.post("/api/holodesk/sleep")
+    def sleep_holodesk() -> Dict[str, Any]:
+        return svc.sleep_holo_desk()
+
     # --- Module 8: Analytics & Performance ---
 
     @app.get("/api/analytics")

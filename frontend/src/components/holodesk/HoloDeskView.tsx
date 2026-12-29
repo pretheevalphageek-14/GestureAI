@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Layers, Power, RotateCcw, ShieldAlert, Sparkles } from 'lucide-react';
+import { Camera, Layers, Mic, MicOff, Power, RotateCcw, ShieldAlert, Sparkles } from 'lucide-react';
 import { apiClient, buildStreamUrl } from '../../api/client';
 import type { SystemStatus } from '../../types/system';
 import { Button } from '../ui/Primitives';
@@ -33,6 +33,27 @@ export const HoloDeskView: React.FC<HoloDeskViewProps> = ({
 
   const [windows, setWindows] = useState<HoloWindowState[]>(DEFAULT_HOLO_WINDOWS);
   const [machine, setMachine] = useState<GestureMachineState>(createInitialGestureMachine);
+  const [holoState, setHoloState] = useState<'asleep' | 'booting' | 'awake'>('asleep');
+  const [micState, setMicState] = useState<{ enabled: boolean; mic_status: string; last_error: string | null }>({
+    enabled: false,
+    mic_status: 'DISABLED',
+    last_error: null,
+  });
+
+  useEffect(() => {
+    const syncHolo = () => {
+      void apiClient
+        .getHoloDeskState()
+        .then((res) => {
+          setHoloState(res.holo_state);
+          setMicState(res.mic);
+        })
+        .catch(() => undefined);
+    };
+    syncHolo();
+    const t = window.setInterval(syncHolo, 700);
+    return () => window.clearInterval(t);
+  }, []);
 
   const isRunning = status.camera_status === 'RUNNING';
 
@@ -175,9 +196,38 @@ export const HoloDeskView: React.FC<HoloDeskViewProps> = ({
           <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-200">
             OS MOUSE: DISABLED
           </span>
+          <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+            {holoState.toUpperCase()} · MIC: {micState.mic_status}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            variant={micState.enabled ? 'primary' : 'secondary'}
+            onClick={() =>
+              void apiClient
+                .setHoloDeskMic(!micState.enabled)
+                .then((res) => {
+                  setMicState(res.mic);
+                  setHoloState(res.holo_state);
+                })
+                .catch(() => undefined)
+            }
+            className="text-xs"
+          >
+            {micState.enabled ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+            {micState.enabled ? 'Mic On' : 'Mic Off'}
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void (holoState === 'asleep' ? apiClient.wakeHoloDesk() : apiClient.sleepHoloDesk())
+                .then((res) => setHoloState(res.holo_state))
+            }
+            className="text-xs"
+          >
+            {holoState === 'asleep' ? 'Wake' : 'Sleep'}
+          </Button>
           <Button variant="secondary" onClick={handleResetLayout} className="text-xs">
             <RotateCcw className="h-3.5 w-3.5" /> Reset Windows
           </Button>
@@ -199,6 +249,15 @@ export const HoloDeskView: React.FC<HoloDeskViewProps> = ({
       {error && (
         <div className="absolute left-4 top-16 z-30 rounded border border-rose-500/40 bg-rose-950/80 px-3 py-1.5 text-xs text-rose-200">
           {error}
+        </div>
+      )}
+
+      {holoState === 'booting' && (
+        <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/75 backdrop-blur-sm">
+          <div className="h-24 w-24 animate-ping rounded-full border-2 border-cyan-400/70" />
+          <p className="mt-4 font-mono text-sm uppercase tracking-[0.35em] text-cyan-200">
+            INITIALIZING HOLO DESK...
+          </p>
         </div>
       )}
 

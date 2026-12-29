@@ -379,4 +379,21 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ action, value }),
     }),
+
+  // Holo Desk Phase 3: Clap Wake-Up & Mic Controls
+  getHoloDeskState: () =>
+    request<{
+      holo_state: 'asleep' | 'booting' | 'awake';
+      mic: { enabled: boolean; mic_status: string; last_error: string | null; wake_count: number };
+    }>('/api/holodesk/state'),
+  setHoloDeskMic: (enabled: boolean) =>
+    request<{
+      holo_state: 'asleep' | 'booting' | 'awake';
+      mic: { enabled: boolean; mic_status: string; last_error: string | null; wake_count: number };
+    }>('/api/holodesk/mic', {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    }),
+  wakeHoloDesk: () => request<{ holo_state: 'asleep' | 'booting' | 'awake' }>('/api/holodesk/wake', { method: 'POST' }),
+  sleepHoloDesk: () => request<{ holo_state: 'asleep' | 'booting' | 'awake' }>('/api/holodesk/sleep', { method: 'POST' }),
 };

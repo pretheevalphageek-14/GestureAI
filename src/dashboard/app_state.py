@@ -61,6 +61,7 @@ from src.platform import (
     validate_backup_archive,
 )
 from src.platform.auto_lock import AutoLockController
+from src.voice import ClapDetector
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,9 @@ class CommandCenterService:
             tts=self.isl_pipeline.tts,
         )
         self.auto_lock = AutoLockController(self.gesture_os.dispatcher)
+        self.holo_state: str = "asleep"  # "asleep", "booting", "awake"
+        self.holo_boot_until: float = 0.0
+        self.clap_detector = ClapDetector(on_double_clap=self.trigger_holo_wake)
         self.last_os_report: Optional[Dict[str, Any]] = None
         self.os_last_error: Optional[str] = None
 
@@ -1084,4 +1088,32 @@ class CommandCenterService:
             "os_state": os_state,
             "paused": self.gesture_os.quick_pause.is_paused,
             "emergency_stopped": os_state == "emergency_stopped",
+        }
+
+    # --- Holo Desk Phase 3: Clap Wake-Up & Lifecycle ---
+
+    def trigger_holo_wake(self) -> Dict[str, Any]:
+        """Execute Holo Desk wake sequence: boot animation -> awake + TTS greeting."""
+        if self.holo_state == "awake":
+            return self.get_holodesk_state()
+        self.holo_state = "booting"
+        self.holo_boot_until = time.monotonic() + 1.4
+        try:
+            self.isl_pipeline.tts.speak_confirmed_text("Holo Desk online. Voice commands ready.")
+        except Exception:
+            pass
+        self.add_notification("success", "Holo Desk Activated", "Double-clap wake sequence initiated.")
+        return self.get_holodesk_state()
+
+    def sleep_holo_desk(self) -> Dict[str, Any]:
+        self.holo_state = "asleep"
+        self.holo_boot_until = 0.0
+        return self.get_holodesk_state()
+
+    def get_holodesk_state(self) -> Dict[str, Any]:
+        if self.holo_state == "booting" and time.monotonic() >= self.holo_boot_until:
+            self.holo_state = "awake"
+        return {
+            "holo_state": self.holo_state,
+            "mic": self.clap_detector.get_state(),
         }
